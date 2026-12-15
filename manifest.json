@@ -1,0 +1,17 @@
+{
+  "name": "Weekly Fantasy — Any-Week Snake Draft & Live PPR Scorer",
+  "short_name": "Weekly Fantasy",
+  "description": "Live snake draft, turn push alerts, and real-time PPR fantasy tracker for any NFL week.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

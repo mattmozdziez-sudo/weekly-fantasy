@@ -1,0 +1,2332 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Weekly Fantasy" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <title>Weekly Fantasy — Any-Week Snake Draft & Live PPR Scorer</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      background-color: #090d16;
+      color: #f1f5f9;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overscroll-behavior-y: none;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35); }
+      50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+    }
+    .pulse-clock { animation: pulseBorder 2.2s infinite; }
+    .safe-bottom { padding-bottom: max(0.65rem, env(safe-area-inset-bottom)); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#090d16] text-slate-100 antialiased selection:bg-emerald-500/30">
+
+  <!-- Top App Bar -->
+  <header class="sticky top-0 z-30 bg-[#0d1322]/95 backdrop-blur border-b border-slate-800/80">
+    <div class="max-w-6xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shrink-0 shadow-lg shadow-emerald-950/50">
+          <i data-lucide="trophy" class="w-4 h-4 text-white"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white truncate">Weekly Fantasy</h1>
+            <span id="hdrSlateBadge" class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 truncate max-w-[180px]"></span>
+          </div>
+          <p id="hdrSyncStatus" class="text-[11px] text-slate-400 truncate">Local Mode • Ready</p>
+        </div>
+      </div>
+
+      <!-- Desktop Nav -->
+      <nav class="hidden md:flex items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800" aria-label="Main navigation">
+        <button data-nav="draft" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="list-plus" class="w-3.5 h-3.5"></i> Draft Room
+        </button>
+        <button data-nav="board" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i> Draft Board
+        </button>
+        <button data-nav="scores" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="activity" class="w-3.5 h-3.5"></i> Live Scores
+        </button>
+        <button id="desktopCommishTab" data-nav="commish" class="nav-btn hidden px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-amber-300">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Commish
+        </button>
+      </nav>
+
+      <!-- Right Controls: Turn Alerts + Manager Switcher + Commish Lock -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnPushAlerts" title="Enable Draft Turn Push Alerts" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/80 text-xs font-semibold text-slate-300 transition">
+          <i data-lucide="bell" class="w-3.5 h-3.5"></i>
+          <span id="hdrAlertLabel" class="hidden sm:inline">Alerts</span>
+        </button>
+        <button id="btnUserSwitch" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 text-xs font-semibold text-slate-100 transition">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="hdrUserName">Select Manager</span>
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400"></i>
+        </button>
+        <button id="btnCommishLock" title="Commissioner Access" class="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700/80 text-slate-400 hover:text-amber-300 transition">
+          <i id="commishLockIcon" data-lucide="lock" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main id="appMain" class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 pt-3 pb-24 md:pb-8">
+    <!-- Views rendered dynamically -->
+    <section id="view-draft" class="view-section space-y-3"></section>
+    <section id="view-board" class="view-section hidden space-y-3"></section>
+    <section id="view-scores" class="view-section hidden space-y-3"></section>
+    <section id="view-commish" class="view-section hidden space-y-4"></section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0d1322]/95 backdrop-blur border-t border-slate-800 safe-bottom" aria-label="Mobile navigation">
+    <div id="mobileNavGrid" class="grid grid-cols-3 max-w-md mx-auto pt-1.5 px-2">
+      <button data-nav="draft" class="mobile-nav-btn flex flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="list-plus" class="w-5 h-5"></i>
+        <span>Draft</span>
+      </button>
+      <button data-nav="board" class="mobile-nav-btn flex flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="layout-grid" class="w-5 h-5"></i>
+        <span>Board</span>
+      </button>
+      <button data-nav="scores" class="mobile-nav-btn flex flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="activity" class="w-5 h-5"></i>
+        <span>Scores</span>
+      </button>
+      <button id="mobileCommishTab" data-nav="commish" class="mobile-nav-btn hidden flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-medium text-amber-300">
+        <i data-lucide="shield-check" class="w-5 h-5"></i>
+        <span>Commish</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Modal Overlay (Manager Picker / Commish PIN / Confirmations) -->
+  <div id="modalBackdrop" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm items-center justify-center p-4">
+    <div id="modalContent" class="w-full max-w-md bg-[#111827] border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastBox" class="fixed top-16 right-3 left-3 sm:left-auto sm:w-80 z-50 pointer-events-none flex flex-col gap-2"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ============================================================
+      // 1. INITIAL TOOL-VERIFIED 2026 NFL DATASET (53 PLAYERS)
+      // ============================================================
+      const BASE_PLAYERS = [
+        // QBs (10)
+        { id: 'qb-allen', name: 'Josh Allen', pos: 'QB', team: 'BUF', game: 'KC @ BUF', projPpr: 21.11 },
+        { id: 'qb-williams', name: 'Caleb Williams', pos: 'QB', team: 'CHI', game: 'CHI @ DET', projPpr: 19.34 },
+        { id: 'qb-prescott', name: 'Dak Prescott', pos: 'QB', team: 'DAL', game: 'PHI @ DAL', projPpr: 19.29 },
+        { id: 'qb-goff', name: 'Jared Goff', pos: 'QB', team: 'DET', game: 'CHI @ DET', projPpr: 18.72 },
+        { id: 'qb-mahomes', name: 'Patrick Mahomes', pos: 'QB', team: 'KC', game: 'KC @ BUF', projPpr: 17.64 },
+        { id: 'qb-milton', name: 'Joe Milton', pos: 'QB', team: 'PHI', game: 'PHI @ DAL', projPpr: 16.10 },
+        { id: 'qb-bagent', name: 'Tyson Bagent', pos: 'QB', team: 'CHI', game: 'CHI @ DET', projPpr: 0.07 },
+        { id: 'qb-dobbs', name: 'Joshua Dobbs', pos: 'QB', team: 'DET', game: 'CHI @ DET', projPpr: 0.07 },
+        { id: 'qb-howell', name: 'Sam Howell', pos: 'QB', team: 'DAL', game: 'PHI @ DAL', projPpr: 0.07 },
+        { id: 'qb-mckee', name: 'Tanner McKee', pos: 'QB', team: 'PHI', game: 'PHI @ DAL', projPpr: 0.02 },
+        // RBs (13)
+        { id: 'rb-gibbs', name: 'Jahmyr Gibbs', pos: 'RB', team: 'DET', game: 'CHI @ DET', projPpr: 24.84 },
+        { id: 'rb-ejohnson', name: 'Emmett Johnson', pos: 'RB', team: 'KC', game: 'KC @ BUF', projPpr: 22.56 },
+        { id: 'rb-jwilliams', name: 'Javonte Williams', pos: 'RB', team: 'DAL', game: 'PHI @ DAL', projPpr: 16.94 },
+        { id: 'rb-cook', name: 'James Cook III', pos: 'RB', team: 'BUF', game: 'KC @ BUF', projPpr: 16.21 },
+        { id: 'rb-swift', name: "D'Andre Swift", pos: 'RB', team: 'CHI', game: 'CHI @ DET', projPpr: 14.67 },
+        { id: 'rb-barkley', name: 'Saquon Barkley', pos: 'RB', team: 'PHI', game: 'PHI @ DAL', projPpr: 13.21 },
+        { id: 'rb-monangai', name: 'Kyle Monangai', pos: 'RB', team: 'CHI', game: 'CHI @ DET', projPpr: 9.35 },
+        { id: 'rb-shipley', name: 'Will Shipley', pos: 'RB', team: 'PHI', game: 'PHI @ DAL', projPpr: 4.23 },
+        { id: 'rb-vaki', name: 'Sione Vaki', pos: 'RB', team: 'DET', game: 'CHI @ DET', projPpr: 3.62 },
+        { id: 'rb-luepke', name: 'Hunter Luepke', pos: 'RB', team: 'DAL', game: 'PHI @ DAL', projPpr: 1.70 },
+        { id: 'rb-davis', name: 'Ray Davis', pos: 'RB', team: 'BUF', game: 'KC @ BUF', projPpr: 1.48 },
+        { id: 'rb-rjohnson', name: 'Roschon Johnson', pos: 'RB', team: 'CHI', game: 'CHI @ DET', projPpr: 0.21 },
+        { id: 'rb-walker', name: 'Kenneth Walker', pos: 'RB', team: 'KC', game: 'KC @ BUF', projPpr: 0.00 },
+        // WRs (20)
+        { id: 'wr-lamb', name: 'CeeDee Lamb', pos: 'WR', team: 'DAL', game: 'PHI @ DAL', projPpr: 20.48 },
+        { id: 'wr-stbrown', name: 'Amon-Ra St. Brown', pos: 'WR', team: 'DET', game: 'CHI @ DET', projPpr: 18.99 },
+        { id: 'wr-pickens', name: 'George Pickens', pos: 'WR', team: 'DAL', game: 'PHI @ DAL', projPpr: 16.82 },
+        { id: 'wr-dsmith', name: 'DeVonta Smith', pos: 'WR', team: 'PHI', game: 'PHI @ DAL', projPpr: 15.17 },
+        { id: 'wr-burden', name: 'Luther Burden III', pos: 'WR', team: 'CHI', game: 'CHI @ DET', projPpr: 14.12 },
+        { id: 'wr-jamwilliams', name: 'Jameson Williams', pos: 'WR', team: 'DET', game: 'CHI @ DET', projPpr: 13.15 },
+        { id: 'wr-djmoore', name: 'DJ Moore', pos: 'WR', team: 'BUF', game: 'KC @ BUF', projPpr: 12.91 },
+        { id: 'wr-rice', name: 'Rashee Rice', pos: 'WR', team: 'KC', game: 'KC @ BUF', projPpr: 11.81 },
+        { id: 'wr-odunze', name: 'Rome Odunze', pos: 'WR', team: 'CHI', game: 'CHI @ DET', projPpr: 11.53 },
+        { id: 'wr-shakir', name: 'Khalil Shakir', pos: 'WR', team: 'BUF', game: 'KC @ BUF', projPpr: 10.26 },
+        { id: 'wr-downs', name: 'Josh Downs', pos: 'WR', team: 'KC', game: 'KC @ BUF', projPpr: 9.79 },
+        { id: 'wr-flournoy', name: 'Ryan Flournoy', pos: 'WR', team: 'DAL', game: 'PHI @ DAL', projPpr: 8.24 },
+        { id: 'wr-cooper', name: 'Darius Cooper', pos: 'WR', team: 'PHI', game: 'PHI @ DAL', projPpr: 7.17 },
+        { id: 'wr-lemon', name: 'Makai Lemon', pos: 'WR', team: 'PHI', game: 'PHI @ DAL', projPpr: 6.75 },
+        { id: 'wr-raymond', name: 'Kalif Raymond', pos: 'WR', team: 'CHI', game: 'CHI @ DET', projPpr: 6.21 },
+        { id: 'wr-coleman', name: 'Keon Coleman', pos: 'WR', team: 'BUF', game: 'KC @ BUF', projPpr: 5.54 },
+        { id: 'wr-worthy', name: 'Xavier Worthy', pos: 'WR', team: 'KC', game: 'KC @ BUF', projPpr: 5.38 },
+        { id: 'wr-teslaa', name: 'Isaac TeSlaa', pos: 'WR', team: 'DET', game: 'CHI @ DET', projPpr: 4.30 },
+        { id: 'wr-turpin', name: 'KaVontae Turpin', pos: 'WR', team: 'DAL', game: 'PHI @ DAL', projPpr: 2.12 },
+        { id: 'wr-emoore', name: 'Elijah Moore', pos: 'WR', team: 'PHI', game: 'PHI @ DAL', projPpr: 0.90 },
+        // TEs (10)
+        { id: 'te-loveland', name: 'Colston Loveland', pos: 'TE', team: 'CHI', game: 'CHI @ DET', projPpr: 12.61 },
+        { id: 'te-laporta', name: 'Sam LaPorta', pos: 'TE', team: 'DET', game: 'CHI @ DET', projPpr: 11.44 },
+        { id: 'te-kelce', name: 'Travis Kelce', pos: 'TE', team: 'KC', game: 'KC @ BUF', projPpr: 10.85 },
+        { id: 'te-goedert', name: 'Dallas Goedert', pos: 'TE', team: 'PHI', game: 'PHI @ DAL', projPpr: 8.86 },
+        { id: 'te-kincaid', name: 'Dalton Kincaid', pos: 'TE', team: 'BUF', game: 'KC @ BUF', projPpr: 8.21 },
+        { id: 'te-gray', name: 'Noah Gray', pos: 'TE', team: 'KC', game: 'KC @ BUF', projPpr: 3.41 },
+        { id: 'te-knox', name: 'Dawson Knox', pos: 'TE', team: 'BUF', game: 'KC @ BUF', projPpr: 3.24 },
+        { id: 'te-wright', name: 'Brock Wright', pos: 'TE', team: 'DET', game: 'CHI @ DET', projPpr: 1.78 },
+        { id: 'te-ertz', name: 'Zach Ertz', pos: 'TE', team: 'PHI', game: 'PHI @ DAL', projPpr: 0.27 },
+        { id: 'te-ferguson', name: 'Jake Ferguson', pos: 'TE', team: 'DAL', game: 'PHI @ DAL', projPpr: 0.00 }
+      ];
+
+      const EMPTY_STATS = () => ({
+        passYds: 0, passTd: 0, int: 0,
+        rushYds: 0, rushTd: 0,
+        rec: 0, recYds: 0, recTd: 0,
+        twoPt: 0, fumLost: 0
+      });
+
+      const SLOT_KEYS = ['QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPERFLEX', 'K', 'DEF'];
+      const SLOT_META = {
+        QB: { label: 'QB', accepts: ['QB'], desc: 'Quarterback' },
+        RB: { label: 'RB', accepts: ['RB'], desc: 'Running Back' },
+        WR: { label: 'WR', accepts: ['WR'], desc: 'Wide Receiver' },
+        TE: { label: 'TE', accepts: ['TE'], desc: 'Tight End' },
+        FLEX: { label: 'FLEX', accepts: ['RB', 'WR', 'TE'], desc: 'RB / WR / TE' },
+        SUPERFLEX: { label: 'SFLEX', accepts: ['QB', 'RB', 'WR', 'TE'], desc: 'QB / RB / WR / TE' },
+        K: { label: 'K', accepts: ['K'], desc: 'Kicker' },
+        DEF: { label: 'DEF', accepts: ['DEF'], desc: 'Defense / ST' }
+      };
+
+      const POS_BADGE = {
+        QB: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
+        RB: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+        WR: 'bg-violet-500/20 text-violet-300 border-violet-500/30',
+        TE: 'bg-orange-500/20 text-orange-300 border-orange-500/30',
+        K: 'bg-pink-500/20 text-pink-300 border-pink-500/30',
+        DEF: 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+      };
+
+      const STORAGE_KEY = 'playoff_fantasy_v1';
+
+      function createDefaultState() {
+        return {
+          slate: {
+            name: '2026 Week 15 (Dec 17–21)',
+            season: 2026,
+            week: 15,
+            seasonType: 'regular',
+            activeTeams: ['CHI', 'DET', 'PHI', 'DAL', 'KC', 'BUF']
+          },
+          managers: ['Cil', 'Moze', 'JB', 'Drew'],
+          managerPins: {}, // { [managerName]: '1234' }
+          orderRandomized: false,
+          rosterRules: {
+            QB: 1, RB: 0, WR: 0, TE: 0, FLEX: 5, SUPERFLEX: 0, K: 0, DEF: 0
+          },
+          scoring: {
+            passYds: 0.04, passTd: 4, int: -2,
+            rushYds: 0.1, rushTd: 6,
+            rec: 1, recYds: 0.1, recTd: 6,
+            twoPt: 2, fumLost: -2
+          },
+          picks: [], // { pickNum, round, managerIdx, playerId, slotType }
+          players: BASE_PLAYERS.map(p => ({
+            ...p,
+            status: 'Scheduled',
+            stats: EMPTY_STATS()
+          })),
+          commishPin: '2026',
+          firebaseUrl: '',
+          roomId: 'playoff-league-1',
+          lastSyncTime: null,
+          lastSyncSource: null
+        };
+      }
+
+      // Runtime session state (not synced across devices)
+      let session = {
+        view: 'draft',
+        currentUser: (() => { try { return localStorage.getItem('wf_current_user') || 'Cil'; } catch (e) { return 'Cil'; } })(),
+        verifiedUser: (() => { try { return localStorage.getItem('wf_verified_user') || null; } catch (e) { return null; } })(),
+        passAndPlay: false,
+        commishUnlocked: false,
+        search: '',
+        posFilter: 'ALL',
+        teamFilter: 'ALL',
+        showDrafted: false,
+        autoRefresh: false,
+        autoRefreshTimer: null,
+        syncTimer: null,
+        selectedEditPlayerId: 'qb-allen',
+        expandedManagers: { 0: true, 1: true, 2: true, 3: true },
+        alertsEnabled: false,
+        pushMode: 'off', // 'off' | 'webpush' | 'local'
+        deviceId: (() => {
+          try {
+            let id = localStorage.getItem('wf_device_id');
+            if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 11); localStorage.setItem('wf_device_id', id); }
+            return id;
+          } catch (e) { return 'dev-' + Math.random().toString(36).slice(2, 11); }
+        })()
+      };
+
+      let state = loadState();
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.managers) && Array.isArray(parsed.players)) {
+              return { ...createDefaultState(), ...parsed, managerPins: parsed.managerPins || {} };
+            }
+          }
+        } catch (e) {}
+        return createDefaultState();
+      }
+
+      function saveState(pushRemote = true) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {}
+        if (pushRemote && state.firebaseUrl) {
+          pushToFirebase();
+        }
+      }
+
+      // ============================================================
+      // 2. OPTIONAL FIREBASE REALTIME DB SYNC (FOR HOSTED PWA)
+      // ============================================================
+      function getFirebaseEndpoint() {
+        if (!state.firebaseUrl) return null;
+        const cleanBase = state.firebaseUrl.trim().replace(/\/+$/, '');
+        if (!cleanBase.startsWith('https://')) return null;
+        const room = (state.roomId || 'playoff-league-1').replace(/[^a-zA-Z0-9_-]/g, '');
+        return `${cleanBase}/rooms/${room}.json`;
+      }
+
+      async function pushToFirebase() {
+        const url = getFirebaseEndpoint();
+        if (!url) return;
+        try {
+          await fetch(url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...state, updatedAt: Date.now() })
+          });
+        } catch (e) {
+          // Silent fallback in preview; visible in sync status
+        }
+      }
+
+      async function pullFromFirebase() {
+        const url = getFirebaseEndpoint();
+        if (!url) return;
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const remote = await res.json();
+          if (remote && Array.isArray(remote.managers) && Array.isArray(remote.players)) {
+            state = { ...state, ...remote };
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+            renderAll();
+          }
+        } catch (e) {}
+      }
+
+      function configureCloudPolling() {
+        if (session.syncTimer) {
+          clearInterval(session.syncTimer);
+          session.syncTimer = null;
+        }
+        if (getFirebaseEndpoint()) {
+          pullFromFirebase();
+          session.syncTimer = setInterval(pullFromFirebase, 4000);
+        }
+      }
+
+      function urlBase64ToUint8Array(base64String) {
+        const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+        const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const rawData = atob(base64);
+        const outputArray = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+        return outputArray;
+      }
+
+      async function savePushSubscriptionToFirebase(subscription) {
+        const base = state.firebaseUrl ? state.firebaseUrl.trim().replace(/\/+$/, '') : '';
+        if (!base || !base.startsWith('https://')) return;
+        const room = (state.roomId || 'playoff-league-1').replace(/[^a-zA-Z0-9_-]/g, '');
+        const url = `${base}/rooms/${room}/subscriptions/${session.deviceId}.json`;
+        try {
+          await fetch(url, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              manager: session.currentUser || 'League Member',
+              subscription,
+              updatedAt: Date.now()
+            })
+          });
+        } catch (e) {}
+      }
+
+      async function togglePushAlerts() {
+        if (session.alertsEnabled) {
+          session.alertsEnabled = false;
+          session.pushMode = 'off';
+          renderHeader();
+          showToast('Draft turn alerts paused on this device.', 'info');
+          return;
+        }
+
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+        const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+        if (isIos && !isStandalone) {
+          openModal(`
+            <div class="p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <h2 class="text-base font-bold text-white">Enable iPhone Push Alerts</h2>
+                <button data-close-modal class="p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+              </div>
+              <p class="text-xs text-slate-300 leading-relaxed">Apple requires iPhone users to install this app to their Home Screen before turning on lock-screen push notifications:</p>
+              <ol class="text-xs text-slate-300 space-y-1.5 list-decimal list-inside">
+                <li>Tap the <strong>Share</strong> icon in Safari.</li>
+                <li>Tap <strong>Add to Home Screen</strong>.</li>
+                <li>Open <strong>Weekly Fantasy</strong> from your Home Screen and tap <strong>Alerts</strong> again.</li>
+              </ol>
+              <div class="flex justify-end pt-2">
+                <button data-close-modal class="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">Got It</button>
+              </div>
+            </div>
+          `);
+          return;
+        }
+
+        // Try real Web Push via hosted /api/vapid + Service Worker
+        try {
+          if ('Notification' in window) {
+            const perm = await Notification.requestPermission();
+            if (perm === 'denied') {
+              showToast('Notifications are blocked in your browser settings.', 'warn');
+              return;
+            }
+          }
+
+          if ('serviceWorker' in navigator && 'PushManager' in window && location.protocol === 'https:') {
+            const vapidRes = await fetch('/api/vapid');
+            if (vapidRes.ok) {
+              const { publicKey } = await vapidRes.json();
+              if (publicKey) {
+                const reg = await navigator.serviceWorker.ready;
+                let sub = await reg.pushManager.getSubscription();
+                if (!sub) {
+                  sub = await reg.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlBase64ToUint8Array(publicKey)
+                  });
+                }
+                await savePushSubscriptionToFirebase(sub.toJSON());
+                session.alertsEnabled = true;
+                session.pushMode = 'webpush';
+                renderHeader();
+                showToast(`Background push enabled for ${session.currentUser}!`, 'success');
+                return;
+              }
+            }
+          }
+        } catch (e) {}
+
+        // Clean fallback for preview / unconfigured VAPID
+        session.alertsEnabled = true;
+        session.pushMode = 'local';
+        renderHeader();
+        showToast(`Turn alerts active for ${session.currentUser} (in-app preview mode; full lock-screen push activates once hosted on Vercel).`, 'success');
+      }
+
+      async function sendDraftPushAlert(payload) {
+        // 1. Trigger hosted Vercel Web Push endpoint for all phones (even when locked)
+        if (location.protocol === 'https:' && state.firebaseUrl) {
+          try {
+            await fetch('/api/push', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                firebaseUrl: state.firebaseUrl.trim().replace(/\/+$/, ''),
+                roomId: (state.roomId || 'playoff-league-1').replace(/[^a-zA-Z0-9_-]/g, ''),
+                ...payload
+              })
+            });
+          } catch (e) {}
+        }
+
+        // 2. Local preview / open-tab notification
+        if (session.alertsEnabled) {
+          const isMyTurn = payload.onClockManager && payload.onClockManager === session.currentUser;
+          const title = isMyTurn
+            ? `🏈 You're on the clock, ${payload.onClockManager}!`
+            : (payload.onClockManager ? `Pick #${payload.pickNum} is in!` : '🏆 Draft Complete!');
+          const body = payload.onClockManager
+            ? `${payload.lastPickText} • On the clock: ${payload.onClockManager}`
+            : `${payload.lastPickText} • All picks are locked in!`;
+
+          if ('Notification' in window && Notification.permission === 'granted' && session.pushMode === 'local') {
+            try { new Notification(title, { body }); } catch (e) {}
+          } else if (session.pushMode === 'local') {
+            showToast(`${title} ${body}`, isMyTurn ? 'success' : 'info');
+          }
+        }
+      }
+
+      // ============================================================
+      // 3. SCORING, ROSTER RULES & SNAKE DRAFT ENGINE
+      // ============================================================
+      function calcPpr(stats) {
+        if (!stats) return 0;
+        const sc = state.scoring;
+        const total =
+          (stats.passYds || 0) * sc.passYds +
+          (stats.passTd || 0) * sc.passTd +
+          (stats.int || 0) * sc.int +
+          (stats.rushYds || 0) * sc.rushYds +
+          (stats.rushTd || 0) * sc.rushTd +
+          (stats.rec || 0) * sc.rec +
+          (stats.recYds || 0) * sc.recYds +
+          (stats.recTd || 0) * sc.recTd +
+          (stats.twoPt || 0) * sc.twoPt +
+          (stats.fumLost || 0) * sc.fumLost;
+        return Math.round(total * 100) / 100;
+      }
+
+      function getRosterSlotList() {
+        const list = [];
+        for (const key of SLOT_KEYS) {
+          const count = Number(state.rosterRules[key] || 0);
+          for (let i = 0; i < count; i++) {
+            list.push(key);
+          }
+        }
+        return list;
+      }
+
+      function getTotalRounds() {
+        return getRosterSlotList().length;
+      }
+
+      function getTotalPicks() {
+        return getTotalRounds() * state.managers.length;
+      }
+
+      function getPickInfo(pickIndex) {
+        const n = state.managers.length;
+        const round = Math.floor(pickIndex / n) + 1;
+        const posInRound = pickIndex % n;
+        const isReverse = round % 2 === 0;
+        const managerIdx = isReverse ? (n - 1 - posInRound) : posInRound;
+        return { pickNum: pickIndex + 1, round, managerIdx, isReverse };
+      }
+
+      function getCurrentTurn() {
+        const total = getTotalPicks();
+        if (state.picks.length >= total) return null;
+        return getPickInfo(state.picks.length);
+      }
+
+      function getManagerPicks(managerIdx) {
+        return state.picks.filter(p => p.managerIdx === managerIdx);
+      }
+
+      function getPlayerById(id) {
+        return state.players.find(p => p.id === id);
+      }
+
+      function getDraftedPlayerIds() {
+        return new Set(state.picks.map(p => p.playerId));
+      }
+
+      // Bipartite matching check: can a set of player positions fit into the configured roster slots?
+      function canAssignPositions(positions, slots) {
+        if (positions.length > slots.length) return false;
+        const used = new Array(slots.length).fill(false);
+        // Sort positions most-constrained first (K, DEF, QB, TE, RB, WR)
+        const order = { K: 1, DEF: 1, QB: 2, TE: 3, RB: 4, WR: 4 };
+        const sorted = [...positions].sort((a, b) => (order[a] || 5) - (order[b] || 5));
+
+        function dfs(idx) {
+          if (idx === sorted.length) return true;
+          const pos = sorted[idx];
+          for (let s = 0; s < slots.length; s++) {
+            if (!used[s] && SLOT_META[slots[s]].accepts.includes(pos)) {
+              used[s] = true;
+              if (dfs(idx + 1)) return true;
+              used[s] = false;
+            }
+          }
+          return false;
+        }
+        return dfs(0);
+      }
+
+      function canManagerDraftPos(managerIdx, pos) {
+        const slots = getRosterSlotList();
+        const currentPositions = getManagerPicks(managerIdx)
+          .map(pk => getPlayerById(pk.playerId))
+          .filter(Boolean)
+          .map(p => p.pos);
+        return canAssignPositions([...currentPositions, pos], slots);
+      }
+
+      function getOpenSlotSummary(managerIdx) {
+        const slots = getRosterSlotList();
+        const picks = getManagerPicks(managerIdx);
+        const remaining = [...slots];
+        // Greedily consume exact matches first, then flex, then superflex
+        for (const pk of picks) {
+          const pl = getPlayerById(pk.playerId);
+          if (!pl) continue;
+          let idx = remaining.indexOf(pl.pos);
+          if (idx === -1 && ['RB', 'WR', 'TE'].includes(pl.pos)) idx = remaining.indexOf('FLEX');
+          if (idx === -1 && ['QB', 'RB', 'WR', 'TE'].includes(pl.pos)) idx = remaining.indexOf('SUPERFLEX');
+          if (idx !== -1) remaining.splice(idx, 1);
+        }
+        const counts = {};
+        for (const s of remaining) counts[s] = (counts[s] || 0) + 1;
+        return Object.entries(counts).map(([k, v]) => `${v} ${SLOT_META[k].label}`).join(', ') || 'Roster Full';
+      }
+
+      function assignDisplaySlots(managerIdx) {
+        const slots = getRosterSlotList();
+        const picks = getManagerPicks(managerIdx);
+        const result = slots.map((slotType, i) => ({ slotType, slotIdx: i, player: null, pick: null }));
+        const unassigned = [];
+
+        // Pass 1: exact position match
+        for (const pk of picks) {
+          const pl = getPlayerById(pk.playerId);
+          if (!pl) continue;
+          const target = result.find(r => !r.player && r.slotType === pl.pos);
+          if (target) { target.player = pl; target.pick = pk; }
+          else unassigned.push({ pk, pl });
+        }
+        // Pass 2: FLEX / SUPERFLEX
+        for (const item of unassigned) {
+          let target = result.find(r => !r.player && r.slotType === 'FLEX' && SLOT_META.FLEX.accepts.includes(item.pl.pos));
+          if (!target) target = result.find(r => !r.player && r.slotType === 'SUPERFLEX' && SLOT_META.SUPERFLEX.accepts.includes(item.pl.pos));
+          if (!target) target = result.find(r => !r.player);
+          if (target) { target.player = item.pl; target.pick = item.pk; }
+        }
+        return result;
+      }
+
+      function formatStatLine(p) {
+        const s = p.stats || EMPTY_STATS();
+        const parts = [];
+        if (s.passYds || s.passTd || s.int) parts.push(`${s.passYds} PaYd${s.passTd ? `, ${s.passTd} PaTD` : ''}${s.int ? `, ${s.int} INT` : ''}`);
+        if (s.rushYds || s.rushTd) parts.push(`${s.rushYds} RuYd${s.rushTd ? `, ${s.rushTd} RuTD` : ''}`);
+        if (s.rec || s.recYds || s.recTd) parts.push(`${s.rec} Rec, ${s.recYds} Yd${s.recTd ? `, ${s.recTd} TD` : ''}`);
+        if (s.twoPt) parts.push(`${s.twoPt} 2PT`);
+        if (s.fumLost) parts.push(`${s.fumLost} FumL`);
+        return parts.length ? parts.join(' • ') : 'No stats recorded yet';
+      }
+
+      function normalizeName(name) {
+        return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(jr|sr|iii|ii|iv)$/, '');
+      }
+
+      // ============================================================
+      // 4. LIVE API SYNC (SLEEPER PUBLIC ENDPOINT + SIMULATION)
+      // ============================================================
+      const WEEK_OPTIONS = [
+        ...Array.from({ length: 18 }, (_, i) => ({
+          key: `regular:${i + 1}`,
+          seasonType: 'regular',
+          week: i + 1,
+          label: `Week ${i + 1} (Regular Season)`
+        })),
+        { key: 'post:1', seasonType: 'post', week: 1, label: 'Wild Card (Playoffs Wk 1)' },
+        { key: 'post:2', seasonType: 'post', week: 2, label: 'Divisional Round (Playoffs Wk 2)' },
+        { key: 'post:3', seasonType: 'post', week: 3, label: 'Conference Championships (Playoffs Wk 3)' },
+        { key: 'post:4', seasonType: 'post', week: 4, label: 'Super Bowl (Playoffs Wk 4)' }
+      ];
+
+      async function loadWeekPlayersFromApi() {
+        const season = state.slate.season || 2026;
+        const week = state.slate.week || 15;
+        const sType = state.slate.seasonType || 'regular';
+        const projUrl = `https://api.sleeper.com/projections/nfl/${season}/${week}?season_type=${sType}&position[]=QB&position[]=RB&position[]=WR&position[]=TE&position[]=K&position[]=DEF`;
+        showToast(`Loading ${season} ${sType === 'post' ? 'Playoffs Wk ' : 'Week '}${week} player pool & projections...`, 'info');
+        try {
+          const res = await fetch(projUrl);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const rows = await res.json();
+          if (!Array.isArray(rows) || !rows.length) {
+            showToast(`No projections posted on Sleeper yet for ${season} ${sType === 'post' ? 'Playoffs Wk ' : 'Week '}${week}.`, 'warn');
+            return;
+          }
+
+          const draftedIds = getDraftedPlayerIds();
+          const keptDrafted = state.players.filter(p => draftedIds.has(p.id));
+          const byId = new Map();
+          const seenTeams = new Set();
+
+          for (const p of keptDrafted) {
+            byId.set(p.id, p);
+            if (p.team) seenTeams.add(p.team);
+          }
+
+          for (const row of rows) {
+            const pl = row.player || {};
+            const pos = String(pl.position || '').toUpperCase();
+            if (!['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].includes(pos)) continue;
+            const team = String(pl.team || row.team || '').toUpperCase();
+            if (!team) continue;
+            const name = pos === 'DEF'
+              ? `${pl.first_name || team} ${pl.last_name || 'Defense'}`.trim()
+              : `${pl.first_name || ''} ${pl.last_name || ''}`.trim();
+            if (!name) continue;
+            const s = row.stats || {};
+            const proj = typeof s.pts_ppr === 'number'
+              ? Math.round(s.pts_ppr * 100) / 100
+              : (typeof s.pts_std === 'number' ? Math.round(s.pts_std * 100) / 100 : 0);
+            if (proj <= 0 && pos !== 'QB' && pos !== 'DEF') continue;
+
+            const opp = row.opponent ? `vs ${row.opponent}` : `${sType === 'post' ? 'Playoffs' : 'Wk ' + week}`;
+            const pid = `sl-${row.player_id || normalizeName(name) + '-' + team}`;
+            seenTeams.add(team);
+
+            // Update existing player if already kept, else add
+            const existing = [...byId.values()].find(x => normalizeName(x.name) === normalizeName(name) && x.team === team);
+            if (existing) {
+              existing.projPpr = proj;
+              existing.game = `${team} ${opp}`;
+            } else {
+              byId.set(pid, {
+                id: pid,
+                name,
+                pos,
+                team,
+                game: `${team} ${opp}`,
+                projPpr: proj,
+                status: 'Scheduled',
+                stats: EMPTY_STATS()
+              });
+            }
+          }
+
+          const loaded = [...byId.values()].sort((a, b) => b.projPpr - a.projPpr);
+          if (loaded.length < 10) {
+            showToast('Sleeper returned too few active players for that week — keeping current pool.', 'warn');
+            return;
+          }
+
+          state.players = loaded;
+          state.slate.activeTeams = [...seenTeams].sort();
+          state.lastSyncTime = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          state.lastSyncSource = `Sleeper Wk ${week}`;
+          if (!state.players.find(p => p.id === session.selectedEditPlayerId)) {
+            session.selectedEditPlayerId = state.players[0].id;
+          }
+          saveState();
+          renderAll();
+          showToast(`Loaded ${loaded.length} players across ${state.slate.activeTeams.length} teams!`, 'success');
+        } catch (err) {
+          showToast('Could not reach Sleeper API right now — keeping current player pool.', 'warn');
+        }
+      }
+
+      async function syncLiveStatsFromApi() {
+        const season = state.slate.season || 2026;
+        const week = state.slate.week || 19;
+        const sType = state.slate.seasonType || 'post';
+        const statsUrl = `https://api.sleeper.com/stats/nfl/${season}/${week}?season_type=${sType}&position[]=QB&position[]=RB&position[]=WR&position[]=TE&position[]=K&position[]=DEF`;
+        const projUrl = `https://api.sleeper.com/projections/nfl/${season}/${week}?season_type=${sType}&position[]=QB&position[]=RB&position[]=WR&position[]=TE&position[]=K&position[]=DEF`;
+
+        showToast('Syncing live stats & projections from Sleeper...', 'info');
+        let matchedStats = 0;
+        let matchedProj = 0;
+
+        try {
+          const [stRes, prRes] = await Promise.all([
+            fetch(statsUrl),
+            fetch(projUrl)
+          ]);
+
+          if (stRes.ok) {
+            const stData = await stRes.json();
+            if (Array.isArray(stData)) {
+              const byName = {};
+              for (const row of stData) {
+                const pl = row.player || {};
+                const full = `${pl.first_name || ''} ${pl.last_name || ''}`.trim();
+                if (full) byName[normalizeName(full)] = row.stats || {};
+              }
+              for (const p of state.players) {
+                const s = byName[normalizeName(p.name)];
+                if (s) {
+                  p.stats = {
+                    passYds: s.pass_yd || 0,
+                    passTd: s.pass_td || 0,
+                    int: s.pass_int || 0,
+                    rushYds: s.rush_yd || 0,
+                    rushTd: s.rush_td || 0,
+                    rec: s.rec || 0,
+                    recYds: s.rec_yd || 0,
+                    recTd: s.rec_td || 0,
+                    twoPt: (s.pass_2pt || 0) + (s.rush_2pt || 0) + (s.rec_2pt || 0),
+                    fumLost: s.fum_lost || 0
+                  };
+                  p.status = 'Live (Sleeper)';
+                  matchedStats++;
+                }
+              }
+            }
+          }
+
+          if (prRes.ok) {
+            const prData = await prRes.json();
+            if (Array.isArray(prData)) {
+              const byName = {};
+              for (const row of prData) {
+                const pl = row.player || {};
+                const full = `${pl.first_name || ''} ${pl.last_name || ''}`.trim();
+                if (full && row.stats && typeof row.stats.pts_ppr === 'number') {
+                  byName[normalizeName(full)] = row.stats.pts_ppr;
+                }
+              }
+              for (const p of state.players) {
+                const pr = byName[normalizeName(p.name)];
+                if (typeof pr === 'number' && pr > 0) {
+                  p.projPpr = Math.round(pr * 100) / 100;
+                  matchedProj++;
+                }
+              }
+            }
+          }
+
+          state.lastSyncTime = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+          state.lastSyncSource = 'Sleeper API';
+          saveState();
+          renderAll();
+
+          if (matchedStats > 0 || matchedProj > 0) {
+            showToast(`Synced ${matchedStats} live stat lines & ${matchedProj} projections.`, 'success');
+          } else {
+            showToast(`Connected to Sleeper (Week ${week}) — no active game stats posted yet.`, 'info');
+          }
+        } catch (err) {
+          showToast('Live API unavailable right now — using current loaded stats & projections.', 'warn');
+        }
+      }
+
+      function simulateLiveQuarter() {
+        const drafted = getDraftedPlayerIds();
+        const targetPlayers = drafted.size > 0
+          ? state.players.filter(p => drafted.has(p.id))
+          : state.players.filter(p => state.slate.activeTeams.includes(p.team)).slice(0, 18);
+
+        for (const p of targetPlayers) {
+          const s = p.stats;
+          if (p.pos === 'QB') {
+            s.passYds += Math.floor(45 + Math.random() * 55);
+            if (Math.random() < 0.45) s.passTd += 1;
+            if (Math.random() < 0.14) s.int += 1;
+            s.rushYds += Math.floor(Math.random() * 16);
+            if (Math.random() < 0.12) s.rushTd += 1;
+          } else if (p.pos === 'RB') {
+            s.rushYds += Math.floor(14 + Math.random() * 28);
+            if (Math.random() < 0.25) s.rushTd += 1;
+            const r = Math.floor(Math.random() * 3);
+            s.rec += r;
+            s.recYds += r * Math.floor(5 + Math.random() * 7);
+          } else if (p.pos === 'WR' || p.pos === 'TE') {
+            const r = Math.floor(1 + Math.random() * 3);
+            s.rec += r;
+            s.recYds += r * Math.floor(8 + Math.random() * 11);
+            if (Math.random() < 0.24) s.recTd += 1;
+          }
+          p.status = 'Live Q3 6:42 (Sim)';
+        }
+        state.lastSyncTime = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        state.lastSyncSource = 'Simulated';
+        saveState();
+        renderAll();
+        showToast('Simulated a live quarter of scoring updates!', 'success');
+      }
+
+      // ============================================================
+      // 5. ACTIONS: RANDOMIZE, DRAFT, UNDO, RESET
+      // ============================================================
+      function randomizeDraftOrder() {
+        const arr = [...state.managers];
+        const rand = new Uint32Array(arr.length);
+        if (window.crypto && window.crypto.getRandomValues) {
+          window.crypto.getRandomValues(rand);
+        } else {
+          for (let i = 0; i < rand.length; i++) rand[i] = Math.floor(Math.random() * 1e9);
+        }
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = rand[i] % (i + 1);
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        state.managers = arr;
+        state.orderRandomized = true;
+        saveState();
+        renderAll();
+        showToast(`New draft order: ${arr.map((m, i) => `${i + 1}. ${m}`).join(' → ')}`, 'success');
+      }
+
+      function draftPlayer(playerId) {
+        const turn = getCurrentTurn();
+        if (!turn) {
+          showToast('Draft is complete!', 'info');
+          return;
+        }
+        const activeManagerName = state.managers[turn.managerIdx];
+        const isVerifiedOwner = session.verifiedUser === activeManagerName;
+        if (!session.commishUnlocked && !session.passAndPlay && !isVerifiedOwner) {
+          if (!state.managerPins[activeManagerName]) {
+            openClaimManagerModal(activeManagerName);
+            showToast(`Claim ${activeManagerName} with a PIN first to make your pick.`, 'info');
+          } else {
+            showToast(`Only ${activeManagerName} (with their PIN) or the Commissioner can pick right now.`, 'warn');
+          }
+          return;
+        }
+        if (getDraftedPlayerIds().has(playerId)) {
+          showToast('That player has already been drafted.', 'warn');
+          return;
+        }
+        const player = getPlayerById(playerId);
+        if (!player) return;
+
+        if (!canManagerDraftPos(turn.managerIdx, player.pos)) {
+          showToast(`${activeManagerName} has no eligible slot left for ${player.pos}. Needs: ${getOpenSlotSummary(turn.managerIdx)}`, 'warn');
+          return;
+        }
+
+        state.picks.push({
+          pickNum: turn.pickNum,
+          round: turn.round,
+          managerIdx: turn.managerIdx,
+          playerId: player.id
+        });
+        saveState();
+        renderAll();
+        const nextTurn = getCurrentTurn();
+        const nextMgr = nextTurn ? state.managers[nextTurn.managerIdx] : null;
+        const lastPickText = `Pick #${turn.pickNum}: ${activeManagerName} drafted ${player.name} (${player.pos}, ${player.team})`;
+        showToast(`${activeManagerName} drafted ${player.name} (${player.pos}, ${player.team})`, 'success');
+        sendDraftPushAlert({
+          pickNum: turn.pickNum,
+          lastPickText,
+          onClockManager: nextMgr
+        });
+      }
+
+      function undoLastPick() {
+        if (!state.picks.length) {
+          showToast('No picks to undo.', 'info');
+          return;
+        }
+        const removed = state.picks.pop();
+        const pl = getPlayerById(removed.playerId);
+        saveState();
+        renderAll();
+        showToast(`Undid Pick #${removed.pickNum}: ${pl ? pl.name : 'Player'}`, 'info');
+      }
+
+      function resetForNewWeek() {
+        state.picks = [];
+        state.orderRandomized = false;
+        for (const p of state.players) {
+          p.stats = EMPTY_STATS();
+          p.status = 'Scheduled';
+        }
+        state.lastSyncTime = null;
+        state.lastSyncSource = null;
+        saveState();
+        renderAll();
+        showToast('Draft & live stats reset for the new week!', 'success');
+      }
+
+      // ============================================================
+      // 6. UI HELPERS: TOASTS & MODALS (NO ALERT/CONFIRM/PROMPT)
+      // ============================================================
+      function showToast(msg, type = 'info') {
+        const box = document.getElementById('toastBox');
+        const colors = {
+          success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100',
+          warn: 'bg-amber-950/95 border-amber-500/40 text-amber-100',
+          info: 'bg-slate-900/95 border-slate-700 text-slate-100'
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border text-xs font-medium shadow-xl transition-all duration-200 ${colors[type] || colors.info}`;
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(-6px)';
+          setTimeout(() => el.remove(), 220);
+        }, 3200);
+      }
+
+      function openModal(html) {
+        const bd = document.getElementById('modalBackdrop');
+        const mc = document.getElementById('modalContent');
+        mc.innerHTML = html;
+        bd.classList.remove('hidden');
+        bd.classList.add('flex');
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function closeModal() {
+        const bd = document.getElementById('modalBackdrop');
+        bd.classList.add('hidden');
+        bd.classList.remove('flex');
+      }
+
+      function openManagerModal() {
+        const buttons = state.managers.map((m, idx) => {
+          const isVerified = session.verifiedUser === m;
+          const isClaimed = Boolean(state.managerPins && state.managerPins[m]);
+          return `
+            <button data-pick-user="${escapeAttr(m)}" class="w-full flex items-center justify-between px-4 py-3 rounded-xl border text-left transition ${isVerified ? 'bg-emerald-500/15 border-emerald-500/50 text-white' : 'bg-slate-900/70 border-slate-800 hover:border-slate-700 text-slate-200'}">
+              <div class="flex items-center gap-3">
+                <span class="w-7 h-7 rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold text-emerald-300">${idx + 1}</span>
+                <div>
+                  <div class="font-semibold text-sm">${escapeHtml(m)}</div>
+                  <div class="text-[10px] ${isVerified ? 'text-emerald-300' : isClaimed ? 'text-amber-300' : 'text-slate-400'}">
+                    ${isVerified ? 'Signed in & verified' : isClaimed ? 'Claimed • PIN required' : 'Unclaimed • Tap to set PIN'}
+                  </div>
+                </div>
+              </div>
+              <span class="text-xs font-semibold ${isVerified ? 'text-emerald-400' : isClaimed ? 'text-amber-300' : 'text-sky-400'}">
+                ${isVerified ? 'You' : isClaimed ? 'Sign In' : 'Claim'}
+              </span>
+            </button>
+          `;
+        }).join('');
+
+        openModal(`
+          <div class="p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold text-white">Claim or Sign In</h2>
+              <button data-close-modal class="p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">Tap your name to claim it with a personal PIN so nobody else can draft for you. Only you and the Commissioner can make picks for your team.</p>
+            <div class="space-y-2 max-h-64 overflow-y-auto">${buttons}</div>
+            ${session.commishUnlocked ? `
+              <div class="pt-2 border-t border-slate-800 flex items-center justify-between">
+                <div>
+                  <div class="text-xs font-semibold text-amber-200">Commish Pass-and-Play Mode</div>
+                  <div class="text-[11px] text-slate-400">Draft for any turn without switching accounts</div>
+                </div>
+                <button id="togglePassAndPlay" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${session.passAndPlay ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-slate-800 border-slate-700 text-slate-400'}">
+                  ${session.passAndPlay ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        `);
+      }
+
+      function openClaimManagerModal(managerName) {
+        const isClaimed = Boolean(state.managerPins && state.managerPins[managerName]);
+        openModal(`
+          <div class="p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <i data-lucide="${isClaimed ? 'key-round' : 'user-check'}" class="w-5 h-5 text-emerald-400"></i>
+                <h2 class="text-base font-bold text-white">${isClaimed ? `Sign in as ${escapeHtml(managerName)}` : `Claim ${escapeHtml(managerName)}`}</h2>
+              </div>
+              <button data-close-modal class="p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              ${isClaimed
+                ? `<strong>${escapeHtml(managerName)}</strong> is already claimed. Enter their PIN to draft from this device.`
+                : `Choose a 4-digit PIN to lock <strong>${escapeHtml(managerName)}</strong> to you. Nobody else can pick for you (except the Commissioner).`}
+            </p>
+            <form id="managerPinForm" data-target-manager="${escapeAttr(managerName)}" class="space-y-3">
+              <input id="managerPinInput" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="${isClaimed ? 'Enter your PIN' : 'Create a 4-digit PIN'}" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-center text-lg tracking-[0.35em] font-mono focus:outline-none focus:border-emerald-400" />
+              <p id="managerPinErr" class="hidden text-xs text-rose-400 text-center"></p>
+              <div class="flex gap-2">
+                <button type="button" id="btnBackToManagers" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200">Back</button>
+                <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition">
+                  ${isClaimed ? 'Unlock & Sign In' : `Claim ${escapeHtml(managerName)}`}
+                </button>
+              </div>
+            </form>
+          </div>
+        `);
+        setTimeout(() => {
+          const inp = document.getElementById('managerPinInput');
+          if (inp) inp.focus();
+        }, 50);
+      }
+
+      function openCommishPinModal() {
+        if (session.commishUnlocked) {
+          switchView('commish');
+          return;
+        }
+        openModal(`
+          <div class="p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <i data-lucide="shield" class="w-5 h-5 text-amber-400"></i>
+                <h2 class="text-base font-bold text-white">Commissioner Access</h2>
+              </div>
+              <button data-close-modal class="p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <p class="text-xs text-slate-400">Enter your Commissioner PIN to unlock roster rules, draft controls, and stat overrides. (Default PIN: <span class="text-amber-300 font-mono">2026</span>)</p>
+            <form id="commishPinForm" class="space-y-3">
+              <input id="commishPinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="Enter PIN" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-center text-lg tracking-[0.35em] font-mono focus:outline-none focus:border-amber-400" />
+              <p id="commishPinErr" class="hidden text-xs text-rose-400 text-center">Incorrect PIN. Try again.</p>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition">Unlock Commissioner Panel</button>
+            </form>
+          </div>
+        `);
+        setTimeout(() => {
+          const inp = document.getElementById('commishPinInput');
+          if (inp) inp.focus();
+        }, 50);
+      }
+
+      function openConfirmModal(title, body, confirmLabel, onConfirm, danger = false) {
+        openModal(`
+          <div class="p-5 space-y-4">
+            <h2 class="text-base font-bold text-white">${escapeHtml(title)}</h2>
+            <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(body)}</p>
+            <div class="flex items-center justify-end gap-2 pt-2">
+              <button data-close-modal class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200">Cancel</button>
+              <button id="modalConfirmAction" class="px-4 py-2 rounded-xl text-xs font-bold transition ${danger ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'}">${escapeHtml(confirmLabel)}</button>
+            </div>
+          </div>
+        `);
+        const btn = document.getElementById('modalConfirmAction');
+        if (btn) {
+          btn.addEventListener('click', () => {
+            closeModal();
+            onConfirm();
+          });
+        }
+      }
+
+      function escapeHtml(s) {
+        return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+      function escapeAttr(s) { return escapeHtml(s); }
+
+      // ============================================================
+      // 7. RENDERERS FOR ALL 4 VIEWS
+      // ============================================================
+      function switchView(viewName) {
+        if (viewName === 'commish' && !session.commishUnlocked) {
+          openCommishPinModal();
+          return;
+        }
+        session.view = viewName;
+        renderAll();
+      }
+
+      function renderHeader() {
+        document.getElementById('hdrSlateBadge').textContent = state.slate.name;
+        const hdrUser = session.verifiedUser || (session.commishUnlocked ? 'Commish' : 'Claim Name');
+        document.getElementById('hdrUserName').textContent = hdrUser;
+        const alertBtn = document.getElementById('btnPushAlerts');
+        const alertLbl = document.getElementById('hdrAlertLabel');
+        if (alertBtn && alertLbl) {
+          alertBtn.classList.toggle('bg-emerald-500/20', session.alertsEnabled);
+          alertBtn.classList.toggle('border-emerald-500/40', session.alertsEnabled);
+          alertBtn.classList.toggle('text-emerald-300', session.alertsEnabled);
+          alertBtn.classList.toggle('text-slate-300', !session.alertsEnabled);
+          alertLbl.textContent = session.alertsEnabled ? 'Alerts ON' : 'Alerts';
+        }
+        const syncEl = document.getElementById('hdrSyncStatus');
+        const cloudOn = Boolean(getFirebaseEndpoint());
+        const modeTxt = cloudOn ? 'Cloud Sync Active' : 'Local Preview';
+        const timeTxt = state.lastSyncTime ? `Updated ${state.lastSyncTime} (${state.lastSyncSource})` : `${getTotalRounds()} Rounds • Snake (No Clock)`;
+        syncEl.textContent = `${modeTxt} • ${timeTxt}`;
+
+        const deskCommish = document.getElementById('desktopCommishTab');
+        const mobCommish = document.getElementById('mobileCommishTab');
+        const mobGrid = document.getElementById('mobileNavGrid');
+        const lockBtn = document.getElementById('btnCommishLock');
+
+        if (session.commishUnlocked) {
+          deskCommish.classList.remove('hidden');
+          mobCommish.classList.remove('hidden');
+          mobCommish.classList.add('flex');
+          mobGrid.classList.remove('grid-cols-3');
+          mobGrid.classList.add('grid-cols-4');
+          lockBtn.classList.add('text-amber-300', 'border-amber-500/40', 'bg-amber-500/10');
+          lockBtn.innerHTML = '<i data-lucide="unlock" class="w-4 h-4"></i>';
+        } else {
+          deskCommish.classList.add('hidden');
+          mobCommish.classList.add('hidden');
+          mobCommish.classList.remove('flex');
+          mobGrid.classList.remove('grid-cols-4');
+          mobGrid.classList.add('grid-cols-3');
+          lockBtn.classList.remove('text-amber-300', 'border-amber-500/40', 'bg-amber-500/10');
+          lockBtn.innerHTML = '<i data-lucide="lock" class="w-4 h-4"></i>';
+        }
+
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          const active = btn.dataset.nav === session.view;
+          btn.classList.toggle('bg-slate-800', active);
+          btn.classList.toggle('text-white', active && btn.dataset.nav !== 'commish');
+          btn.classList.toggle('text-slate-400', !active && btn.dataset.nav !== 'commish');
+        });
+        document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+          const active = btn.dataset.nav === session.view;
+          btn.classList.toggle('text-emerald-400', active && btn.dataset.nav !== 'commish');
+          btn.classList.toggle('text-amber-300', active && btn.dataset.nav === 'commish');
+          btn.classList.toggle('text-slate-400', !active);
+        });
+
+        document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
+        const activeSec = document.getElementById(`view-${session.view}`);
+        if (activeSec) activeSec.classList.remove('hidden');
+      }
+
+      // ---- VIEW 1: DRAFT ROOM ----
+      function renderDraftView() {
+        const el = document.getElementById('view-draft');
+        const turn = getCurrentTurn();
+        const totalPicks = getTotalPicks();
+        const draftedIds = getDraftedPlayerIds();
+        const activeManager = turn ? state.managers[turn.managerIdx] : null;
+        const isVerifiedForTurn = turn && session.verifiedUser === activeManager;
+        const canAct = turn && (isVerifiedForTurn || session.commishUnlocked || session.passAndPlay);
+
+        // Upcoming 6 picks strip
+        const upcoming = [];
+        for (let i = state.picks.length; i < Math.min(totalPicks, state.picks.length + 6); i++) {
+          upcoming.push(getPickInfo(i));
+        }
+
+        // Roster rules summary string
+        const rulesSummary = SLOT_KEYS
+          .filter(k => (state.rosterRules[k] || 0) > 0)
+          .map(k => `${state.rosterRules[k]} ${SLOT_META[k].label}`)
+          .join(' • ');
+
+        // Filter players
+        const teams = [...new Set(state.players.filter(p => state.slate.activeTeams.includes(p.team)).map(p => p.team))].sort();
+        const q = session.search.trim().toLowerCase();
+        const filtered = state.players
+          .filter(p => state.slate.activeTeams.includes(p.team))
+          .filter(p => session.showDrafted || !draftedIds.has(p.id))
+          .filter(p => session.posFilter === 'ALL' || p.pos === session.posFilter)
+          .filter(p => session.teamFilter === 'ALL' || p.team === session.teamFilter)
+          .filter(p => !q || p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q))
+          .sort((a, b) => b.projPpr - a.projPpr);
+
+        const bannerHtml = turn ? `
+          <div class="rounded-2xl bg-gradient-to-br from-[#111c33] to-[#0d1526] border border-emerald-500/35 p-4 pulse-clock">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    On the Clock • No Timer
+                  </span>
+                  <span class="text-xs font-medium text-slate-400">Round ${turn.round} of ${getTotalRounds()} • Pick #${turn.pickNum} of ${totalPicks} (${turn.isReverse ? '← Snake' : '→ Snake'})</span>
+                </div>
+                <div class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                  ${escapeHtml(activeManager)}'s Turn
+                </div>
+                <div class="text-xs text-slate-300">
+                  Needs: <span class="text-emerald-300 font-semibold">${escapeHtml(getOpenSlotSummary(turn.managerIdx))}</span>
+                  <span class="text-slate-500 mx-1.5">|</span>
+                  Format: <span class="text-slate-200">${escapeHtml(rulesSummary)}</span>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                ${state.picks.length === 0 ? `
+                  <button id="btnRandomizePreDraft" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-amber-950/30 transition">
+                    <i data-lucide="shuffle" class="w-3.5 h-3.5"></i> Randomize Order
+                  </button>
+                ` : ''}
+                ${state.picks.length > 0 && session.commishUnlocked ? `
+                  <button id="btnQuickUndo" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition">
+                    <i data-lucide="undo-2" class="w-3.5 h-3.5"></i> Undo Pick
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Upcoming Snake Order Strip -->
+            <div class="mt-3 pt-3 border-t border-slate-800/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <span class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold shrink-0 mr-1">Up Next:</span>
+              ${upcoming.map((u, idx) => `
+                <div class="shrink-0 px-2.5 py-1 rounded-lg text-xs border ${idx === 0 ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200 font-bold' : 'bg-slate-900/80 border-slate-800 text-slate-300'}">
+                  #${u.pickNum} ${escapeHtml(state.managers[u.managerIdx])}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : `
+          <div class="rounded-2xl bg-gradient-to-br from-emerald-950/60 to-[#0d1526] border border-emerald-500/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider text-emerald-400">Draft Complete</div>
+              <div class="text-lg font-extrabold text-white">All ${totalPicks} picks are locked in for ${escapeHtml(state.slate.name)}!</div>
+              <div class="text-xs text-slate-300 mt-0.5">Head to Live Scores to track game-day PPR points and projections.</div>
+            </div>
+            <button data-nav="scores" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0">View Live Leaderboard</button>
+          </div>
+        `;
+
+        // My Roster quick strip (for currentUser or activeManager)
+        const myIdx = state.managers.indexOf(session.currentUser);
+        const focusIdx = myIdx >= 0 ? myIdx : (turn ? turn.managerIdx : 0);
+        const mySlots = assignDisplaySlots(focusIdx);
+
+        const myRosterHtml = `
+          <div class="rounded-2xl bg-[#111827] border border-slate-800/90 p-3">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-200">${escapeHtml(state.managers[focusIdx])}'s Roster (${getManagerPicks(focusIdx).length}/${getTotalRounds()})</span>
+              <span class="text-[11px] text-amber-300 font-semibold">Proj: ${mySlots.reduce((s, r) => s + (r.player ? r.player.projPpr : 0), 0).toFixed(2)} pts</span>
+            </div>
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              ${mySlots.map(slot => `
+                <div class="shrink-0 min-w-[112px] px-2.5 py-1.5 rounded-xl border ${slot.player ? 'bg-slate-800/90 border-slate-700' : 'bg-slate-900/50 border-slate-800/80 border-dashed'}">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${SLOT_META[slot.slotType].label}</div>
+                  <div class="text-xs font-semibold truncate ${slot.player ? 'text-white' : 'text-slate-500'}">${slot.player ? escapeHtml(slot.player.name) : 'Open'}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+
+        // Filter Bar
+        const posOptions = ['ALL', 'QB', 'RB', 'WR', 'TE', ...(state.rosterRules.K ? ['K'] : []), ...(state.rosterRules.DEF ? ['DEF'] : [])];
+        const filterHtml = `
+          <div class="rounded-2xl bg-[#111827] border border-slate-800/90 p-3 space-y-2.5">
+            <div class="flex flex-col sm:flex-row gap-2">
+              <div class="relative flex-1">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="draftSearchInput" type="text" value="${escapeAttr(session.search)}" placeholder="Search player or team..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+              </div>
+              <div class="flex items-center gap-2">
+                <select id="draftTeamSelect" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-200 focus:outline-none focus:border-emerald-500">
+                  <option value="ALL">All Teams (${teams.length})</option>
+                  ${teams.map(t => `<option value="${t}" ${session.teamFilter === t ? 'selected' : ''}>${t}</option>`).join('')}
+                </select>
+                <button id="btnToggleDrafted" class="px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${session.showDrafted ? 'bg-slate-800 border-slate-600 text-white' : 'bg-slate-900 border-slate-800 text-slate-400'}">
+                  ${session.showDrafted ? 'Hide Drafted' : 'Show Drafted'}
+                </button>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              ${posOptions.map(pos => `
+                <button data-pos-filter="${pos}" class="px-3 py-1 rounded-lg text-xs font-semibold transition ${session.posFilter === pos ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-slate-700'}">
+                  ${pos}
+                </button>
+              `).join('')}
+              <span class="ml-auto text-[11px] text-slate-500 shrink-0">${filtered.length} players</span>
+            </div>
+          </div>
+        `;
+
+        // Player Pool List
+        const playerRows = filtered.length ? filtered.map(p => {
+          const isDrafted = draftedIds.has(p.id);
+          const pickRec = isDrafted ? state.picks.find(pk => pk.playerId === p.id) : null;
+          const eligible = turn ? canManagerDraftPos(turn.managerIdx, p.pos) : false;
+          const livePts = calcPpr(p.stats);
+
+          let actionHtml = '';
+          if (isDrafted) {
+            actionHtml = `<span class="px-2.5 py-1.5 rounded-lg bg-slate-800/80 text-[11px] font-semibold text-slate-400">Drafted (${escapeHtml(state.managers[pickRec.managerIdx])})</span>`;
+          } else if (!turn) {
+            actionHtml = `<span class="text-[11px] text-slate-500">Available</span>`;
+          } else if (!canAct) {
+            const unclaimed = !state.managerPins[activeManager];
+            actionHtml = unclaimed
+              ? `<button data-claim-now="${escapeAttr(activeManager)}" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[11px] font-bold transition">Claim ${escapeHtml(activeManager)}</button>`
+              : `<span class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-500">${escapeHtml(activeManager)}'s Turn</span>`;
+          } else if (!eligible) {
+            actionHtml = `<span class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-500">Slot Full</span>`;
+          } else {
+            actionHtml = `<button data-draft-id="${escapeAttr(p.id)}" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 text-xs font-bold transition shadow-sm">Draft</button>`;
+          }
+
+          return `
+            <div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#111827] border ${isDrafted ? 'border-slate-800/50 opacity-55' : 'border-slate-800/90 hover:border-slate-700'} transition">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-10 text-center py-0.5 rounded-md text-[11px] font-bold border shrink-0 ${POS_BADGE[p.pos] || 'bg-slate-800 text-slate-300 border-slate-700'}">${p.pos}</span>
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-white truncate">${escapeHtml(p.name)}</div>
+                  <div class="text-[11px] text-slate-400 truncate">${escapeHtml(p.team)} • ${escapeHtml(p.game || 'Playoff Slate')}</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-3 shrink-0">
+                <div class="text-right">
+                  <div class="text-xs font-bold text-amber-300">${p.projPpr.toFixed(1)} <span class="text-[10px] font-normal text-slate-400">proj</span></div>
+                  ${livePts > 0 ? `<div class="text-[11px] font-semibold text-emerald-400">${livePts.toFixed(1)} live</div>` : ''}
+                </div>
+                ${actionHtml}
+              </div>
+            </div>
+          `;
+        }).join('') : `
+          <div class="text-center py-10 text-sm text-slate-400 bg-[#111827] rounded-2xl border border-slate-800">
+            No matching players found. Adjust your filters or add teams in the Commissioner Panel.
+          </div>
+        `;
+
+        el.innerHTML = `${bannerHtml}${myRosterHtml}${filterHtml}<div class="space-y-2">${playerRows}</div>`;
+      }
+
+      // ---- VIEW 2: SNAKE DRAFT BOARD ----
+      function renderBoardView() {
+        const el = document.getElementById('view-board');
+        const rounds = getTotalRounds();
+        const n = state.managers.length;
+        const turn = getCurrentTurn();
+
+        const headerCols = state.managers.map((m, i) => `
+          <th class="px-2.5 py-2.5 text-left text-xs font-bold text-white bg-slate-900/90 border-b border-slate-800 min-w-[130px]">
+            <div class="flex items-center gap-1.5">
+              <span class="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] flex items-center justify-center font-bold">${i + 1}</span>
+              <span class="truncate">${escapeHtml(m)}</span>
+            </div>
+          </th>
+        `).join('');
+
+        let rowsHtml = '';
+        for (let r = 1; r <= rounds; r++) {
+          const isReverse = r % 2 === 0;
+          let cellsHtml = '';
+          for (let col = 0; col < n; col++) {
+            const pickInRound = isReverse ? (n - 1 - col) : col;
+            const pickIndex = (r - 1) * n + pickInRound;
+            const pickNum = pickIndex + 1;
+            const pick = state.picks.find(pk => pk.pickNum === pickNum);
+            const player = pick ? getPlayerById(pick.playerId) : null;
+            const isCurrent = turn && turn.pickNum === pickNum;
+
+            cellsHtml += `
+              <td class="p-1.5 border-b border-r border-slate-800/70 align-top">
+                <div class="rounded-xl p-2 min-h-[62px] flex flex-col justify-between ${player ? 'bg-slate-800/80 border border-slate-700/80' : isCurrent ? 'bg-emerald-500/15 border border-emerald-500/60 pulse-clock' : 'bg-slate-900/40 border border-slate-800/50'}">
+                  <div class="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>#${pickNum}</span>
+                    ${player ? `<span class="px-1.5 py-0.2 rounded text-[9px] font-bold border ${POS_BADGE[player.pos] || ''}">${player.pos}</span>` : isCurrent ? '<span class="text-emerald-300 font-bold">PICKING</span>' : ''}
+                  </div>
+                  ${player ? `
+                    <div class="mt-1">
+                      <div class="text-xs font-bold text-white leading-tight truncate">${escapeHtml(player.name)}</div>
+                      <div class="text-[10px] text-slate-400 mt-0.5">${player.team} • ${player.projPpr.toFixed(1)} proj</div>
+                    </div>
+                  ` : `
+                    <div class="text-[11px] text-slate-600 mt-1">—</div>
+                  `}
+                </div>
+              </td>
+            `;
+          }
+          rowsHtml += `
+            <tr>
+              <td class="px-2.5 py-2 text-center bg-slate-900/70 border-b border-r border-slate-800 text-xs font-bold text-slate-300 whitespace-nowrap">
+                R${r} <span class="text-emerald-400">${isReverse ? '←' : '→'}</span>
+              </td>
+              ${cellsHtml}
+            </tr>
+          `;
+        }
+
+        el.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-white">Snake Draft Board</h2>
+              <p class="text-xs text-slate-400">${escapeHtml(state.slate.name)} • ${rounds} Rounds • ${state.picks.length}/${getTotalPicks()} Picked</p>
+            </div>
+            ${state.picks.length === 0 ? `
+              <button id="btnBoardRandomize" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="shuffle" class="w-3.5 h-3.5"></i> Randomize Order
+              </button>
+            ` : ''}
+          </div>
+          <div class="rounded-2xl bg-[#111827] border border-slate-800 overflow-x-auto">
+            <table class="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th class="px-2.5 py-2.5 text-center text-[11px] font-bold text-slate-400 bg-slate-900/90 border-b border-r border-slate-800 w-16">Rd</th>
+                  ${headerCols}
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      // ---- VIEW 3: LIVE SCORES & LEADERBOARD ----
+      function renderScoresView() {
+        const el = document.getElementById('view-scores');
+
+        const standings = state.managers.map((name, idx) => {
+          const slots = assignDisplaySlots(idx);
+          let liveTotal = 0;
+          let projTotal = 0;
+          for (const s of slots) {
+            if (s.player) {
+              liveTotal += calcPpr(s.player.stats);
+              projTotal += s.player.projPpr || 0;
+            }
+          }
+          return {
+            idx,
+            name,
+            slots,
+            pickedCount: getManagerPicks(idx).length,
+            liveTotal: Math.round(liveTotal * 100) / 100,
+            projTotal: Math.round(projTotal * 100) / 100
+          };
+        }).sort((a, b) => (b.liveTotal - a.liveTotal) || (b.projTotal - a.projTotal));
+
+        const medals = ['🥇', '🥈', '🥉', '4th'];
+
+        const topBar = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-white">Live PPR Leaderboard</h2>
+              <p class="text-xs text-slate-400">${escapeHtml(state.slate.name)} • Standard PPR Scoring</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btnSyncLive" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync Live
+              </button>
+              <button id="btnToggleAutoRefresh" class="px-3 py-2 rounded-xl border text-xs font-semibold transition ${session.autoRefresh ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-800 text-slate-400'}">
+                Auto (60s): ${session.autoRefresh ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+        `;
+
+        const cardsHtml = standings.map((m, rankIdx) => {
+          const expanded = session.expandedManagers[m.idx] !== false;
+          const pct = m.projTotal > 0 ? Math.min(100, Math.round((m.liveTotal / m.projTotal) * 100)) : 0;
+
+          const rosterRows = m.slots.map(s => {
+            if (!s.player) {
+              return `
+                <div class="flex items-center justify-between py-2 px-3 rounded-lg bg-slate-900/40 border border-slate-800/60 text-xs text-slate-500">
+                  <span>${SLOT_META[s.slotType].label} — Empty Slot</span>
+                  <span>—</span>
+                </div>
+              `;
+            }
+            const p = s.player;
+            const live = calcPpr(p.stats);
+            return `
+              <div class="flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-slate-900/70 border border-slate-800/80">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${POS_BADGE[p.pos] || ''}">${SLOT_META[s.slotType].label}</span>
+                    <span class="text-xs sm:text-sm font-semibold text-white truncate">${escapeHtml(p.name)}</span>
+                    <span class="text-[11px] text-slate-400 shrink-0">${p.team}</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400 mt-0.5 truncate">${escapeHtml(formatStatLine(p))}</div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="text-sm font-extrabold text-emerald-400">${live.toFixed(2)}</div>
+                  <div class="text-[10px] text-amber-300/90">Proj ${p.projPpr.toFixed(1)} • <span class="text-slate-400">${escapeHtml(p.status)}</span></div>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div class="rounded-2xl bg-[#111827] border ${rankIdx === 0 && m.liveTotal > 0 ? 'border-amber-500/40' : 'border-slate-800/90'} overflow-hidden">
+              <button data-toggle-manager="${m.idx}" class="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-sm font-bold shrink-0">${medals[rankIdx] || `#${rankIdx + 1}`}</div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-base font-bold text-white truncate">${escapeHtml(m.name)}</span>
+                      <span class="text-[11px] text-slate-400">${m.pickedCount}/${getTotalRounds()} drafted</span>
+                    </div>
+                    <div class="mt-1.5 w-36 sm:w-48 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div class="h-full bg-emerald-500 rounded-full transition-all" style="width:${pct}%"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-4 shrink-0">
+                  <div class="text-right">
+                    <div class="text-xl font-black text-emerald-400 leading-none">${m.liveTotal.toFixed(2)}</div>
+                    <div class="text-[11px] text-amber-300 mt-1">Proj: ${m.projTotal.toFixed(2)}</div>
+                  </div>
+                  <i data-lucide="${expanded ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4 text-slate-400"></i>
+                </div>
+              </button>
+              ${expanded ? `<div class="px-3 pb-3 space-y-1.5 border-t border-slate-800/70 pt-2.5">${rosterRows}</div>` : ''}
+            </div>
+          `;
+        }).join('');
+
+        el.innerHTML = `${topBar}<div class="space-y-3">${cardsHtml}</div>`;
+      }
+
+      // ---- VIEW 4: COMMISSIONER EDIT PANEL (PIN-PROTECTED) ----
+      function renderCommishView() {
+        const el = document.getElementById('view-commish');
+        if (!session.commishUnlocked) {
+          el.innerHTML = '';
+          return;
+        }
+
+        const allKnownTeams = [...new Set([...state.players.map(p => p.team), 'ARI','ATL','BAL','BUF','CAR','CHI','CIN','CLE','DAL','DEN','DET','GB','HOU','IND','JAX','KC','LAC','LAR','LV','MIA','MIN','NE','NO','NYG','NYJ','PHI','PIT','SEA','SF','TB','TEN','WAS'])].sort();
+        const editPlayer = getPlayerById(session.selectedEditPlayerId) || state.players[0];
+
+        el.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="shield-check" class="w-5 h-5 text-amber-400"></i>
+              <div>
+                <h2 class="text-sm sm:text-base font-bold text-amber-200">Commissioner Control Panel</h2>
+                <p class="text-[11px] text-amber-200/75">Only visible while unlocked with your PIN. Lock before sharing your screen.</p>
+              </div>
+            </div>
+            <button id="btnLockCommish" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="lock" class="w-3.5 h-3.5"></i> Lock Panel
+            </button>
+          </div>
+
+          <!-- 1. Weekly Roster Rules Builder -->
+          <div class="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-white">Weekly Roster Rules</h3>
+                <p class="text-xs text-slate-400">Set the exact slots and total players each manager drafts this week.</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
+                ${getTotalRounds()} Players / Team (${getTotalPicks()} Total Picks)
+              </span>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              <button data-roster-preset="thanksgiving" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200">1 QB + 5 FLEX (6)</button>
+              <button data-roster-preset="wildcard" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200">1 QB, 2 RB, 2 WR, 1 TE, 2 FLEX (8)</button>
+              <button data-roster-preset="divisional" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200">1 QB, 1 RB, 2 WR, 1 TE, 2 FLEX (7)</button>
+              <button data-roster-preset="superbowl" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200">1 QB + 3 FLEX (4)</button>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              ${SLOT_KEYS.map(k => `
+                <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-bold text-white">${SLOT_META[k].label}</div>
+                    <div class="text-[10px] text-slate-400">${SLOT_META[k].desc}</div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button data-slot-dec="${k}" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm">−</button>
+                    <span class="w-5 text-center text-sm font-bold text-emerald-400">${state.rosterRules[k] || 0}</span>
+                    <button data-slot-inc="${k}" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm">+</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- 2. Weekly Slate & Draft Controls -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
+              <h3 class="text-sm font-bold text-white">Weekly Slate & Live API Settings</h3>
+              <div class="space-y-2.5">
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Slate / Weekend Label</label>
+                  <input id="inpSlateName" type="text" value="${escapeAttr(state.slate.name)}" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white" />
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                  <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">Season</label>
+                    <input id="inpSlateSeason" type="number" value="${state.slate.season}" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white" />
+                  </div>
+                  <div class="col-span-2">
+                    <label class="block text-[11px] text-slate-400 mb-1">NFL Week (Regular Season or Playoffs)</label>
+                    <select id="inpSlateWeekCombo" class="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white">
+                      ${WEEK_OPTIONS.map(o => `<option value="${o.key}" ${`${state.slate.seasonType}:${state.slate.week}` === o.key ? 'selected' : ''}>${o.label}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button id="btnSaveSlate" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold">Save Week Settings</button>
+                  <button id="btnLoadWeekPool" class="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5">
+                    <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i> Load Full Week Pool
+                  </button>
+                </div>
+              </div>
+
+              <div class="pt-2 border-t border-slate-800">
+                <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                  <span class="text-[11px] text-slate-400">Active Teams (${state.slate.activeTeams.length} selected)</span>
+                  <div class="flex flex-wrap gap-1">
+                    <button data-team-preset="all" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-200">All 32</button>
+                    <button data-team-preset="sat15" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-emerald-300">Sat Dec 19 (4 Teams)</button>
+                    <button data-team-preset="none" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-400">Clear</button>
+                  </div>
+                </div>
+                <div class="flex flex-wrap gap-1">
+                  ${allKnownTeams.map(t => {
+                    const on = state.slate.activeTeams.includes(t);
+                    return `<button data-toggle-team="${t}" class="px-2 py-1 rounded-md text-[10px] font-bold border transition ${on ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-slate-300'}">${t}</button>`;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+
+            <!-- Managers & Draft Actions -->
+            <div class="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-white">Participants & Draft Order</h3>
+                  <p class="text-[11px] text-slate-400">Set participant count (2–12) and edit names.</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button id="btnMgrDec" title="Remove last participant" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm">−</button>
+                  <span class="min-w-[2.5rem] text-center text-xs font-bold text-emerald-400">${state.managers.length} ppl</span>
+                  <button id="btnMgrInc" title="Add participant" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm">+</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-0.5">
+                ${state.managers.map((m, i) => {
+                  const hasPin = Boolean(state.managerPins && state.managerPins[m]);
+                  return `
+                  <div>
+                    <div class="flex items-center justify-between mb-1 gap-1">
+                      <label class="text-[10px] text-slate-400">Spot #${i + 1} ${hasPin ? '<span class="text-emerald-400">• PIN</span>' : ''}</label>
+                      <div class="flex items-center gap-1.5">
+                        ${hasPin ? `<button data-reset-pin="${escapeAttr(m)}" title="Reset PIN for ${escapeAttr(m)}" class="text-[10px] text-amber-400 hover:text-amber-300">Reset PIN</button>` : ''}
+                        ${state.managers.length > 2 ? `<button data-remove-mgr="${i}" title="Remove ${escapeAttr(m)}" class="text-[10px] text-slate-500 hover:text-rose-400">Remove</button>` : ''}
+                      </div>
+                    </div>
+                    <input data-mgr-idx="${i}" type="text" value="${escapeAttr(m)}" class="mgr-name-input w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white" />
+                  </div>
+                `; }).join('')}
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button id="btnSaveManagers" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white">Save Names</button>
+                <button id="btnCommishRandomize" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5">
+                  <i data-lucide="shuffle" class="w-3.5 h-3.5"></i> Randomize Order
+                </button>
+                <button id="btnCommishUndo" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <i data-lucide="undo-2" class="w-3.5 h-3.5"></i> Undo Last Pick
+                </button>
+              </div>
+              <div class="pt-3 border-t border-slate-800 flex flex-wrap gap-2">
+                <button id="btnSimQuarter" class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-bold flex items-center gap-1.5">
+                  <i data-lucide="zap" class="w-3.5 h-3.5"></i> Simulate Live Quarter
+                </button>
+                <button id="btnResetWeek" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1.5">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Reset Draft for New Week
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Manual Stat & Projection Override + Add Custom Player -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
+              <h3 class="text-sm font-bold text-white">Manual Stat & Projection Override</h3>
+              <select id="selEditPlayer" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white">
+                ${state.players.map(p => `<option value="${escapeAttr(p.id)}" ${editPlayer && p.id === editPlayer.id ? 'selected' : ''}>${escapeHtml(p.name)} (${p.pos}, ${p.team}) — ${calcPpr(p.stats).toFixed(1)} pts</option>`).join('')}
+              </select>
+              ${editPlayer ? `
+                <div class="grid grid-cols-3 sm:grid-cols-4 gap-2 text-xs">
+                  <div><label class="text-[10px] text-slate-400">Proj PPR</label><input id="edProj" type="number" step="0.1" value="${editPlayer.projPpr}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Pass Yds</label><input id="edPassYds" type="number" value="${editPlayer.stats.passYds}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Pass TD</label><input id="edPassTd" type="number" value="${editPlayer.stats.passTd}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">INT</label><input id="edInt" type="number" value="${editPlayer.stats.int}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Rush Yds</label><input id="edRushYds" type="number" value="${editPlayer.stats.rushYds}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Rush TD</label><input id="edRushTd" type="number" value="${editPlayer.stats.rushTd}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Rec</label><input id="edRec" type="number" value="${editPlayer.stats.rec}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Rec Yds</label><input id="edRecYds" type="number" value="${editPlayer.stats.recYds}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Rec TD</label><input id="edRecTd" type="number" value="${editPlayer.stats.recTd}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">2PT</label><input id="edTwoPt" type="number" value="${editPlayer.stats.twoPt}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Fum Lost</label><input id="edFum" type="number" value="${editPlayer.stats.fumLost}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                  <div><label class="text-[10px] text-slate-400">Status</label><input id="edStatus" type="text" value="${escapeAttr(editPlayer.status)}" class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white" /></div>
+                </div>
+                <button id="btnSavePlayerOverride" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold">Save Player Override</button>
+              ` : ''}
+            </div>
+
+            <div class="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
+              <h3 class="text-sm font-bold text-white">Add Player to Pool</h3>
+              <p class="text-xs text-slate-400">Add any playoff player, kicker, or defense for upcoming rounds.</p>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <input id="newPlName" type="text" placeholder="Player Name" class="col-span-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white" />
+                <select id="newPlPos" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white">
+                  <option value="QB">QB</option><option value="RB">RB</option><option value="WR">WR</option><option value="TE">TE</option><option value="K">K</option><option value="DEF">DEF</option>
+                </select>
+                <input id="newPlTeam" type="text" maxlength="3" placeholder="Team (e.g. BAL)" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white uppercase" />
+                <input id="newPlGame" type="text" placeholder="Matchup (e.g. BAL @ KC)" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white" />
+                <input id="newPlProj" type="number" step="0.1" placeholder="Proj PPR (e.g. 16.5)" class="px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white" />
+              </div>
+              <button id="btnAddPlayer" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold">Add Player</button>
+
+              <div class="pt-3 border-t border-slate-800 space-y-2">
+                <h4 class="text-xs font-bold text-white">Security & Multi-Device Sync</h4>
+                <div class="flex gap-2">
+                  <input id="inpNewPin" type="text" placeholder="New Commish PIN" value="${escapeAttr(state.commishPin)}" class="flex-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white font-mono" />
+                  <button id="btnSavePin" class="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-bold">Update PIN</button>
+                </div>
+                <div class="flex gap-2">
+                  <input id="inpFirebaseUrl" type="url" placeholder="Firebase RTDB URL (https://...-rtdb.firebaseio.com)" value="${escapeAttr(state.firebaseUrl)}" class="flex-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white" />
+                  <button id="btnSaveFirebase" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold">Connect</button>
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <span class="text-[11px] text-slate-400">Background Push Alerts (VAPID via Vercel)</span>
+                  <button id="btnTestPush" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-bold flex items-center gap-1.5">
+                    <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i> Send Test Push
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderAll() {
+        renderHeader();
+        if (session.view === 'draft') renderDraftView();
+        else if (session.view === 'board') renderBoardView();
+        else if (session.view === 'scores') renderScoresView();
+        else if (session.view === 'commish') renderCommishView();
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // ============================================================
+      // 8. EVENT DELEGATION & WIRING
+      // ============================================================
+      document.addEventListener('click', (e) => {
+        const navBtn = e.target.closest('[data-nav]');
+        if (navBtn) { switchView(navBtn.dataset.nav); return; }
+
+        if (e.target.closest('#btnPushAlerts')) { togglePushAlerts(); return; }
+        if (e.target.closest('#btnUserSwitch')) { openManagerModal(); return; }
+        if (e.target.closest('#btnCommishLock')) { openCommishPinModal(); return; }
+        if (e.target.closest('[data-close-modal]') || e.target.id === 'modalBackdrop') { closeModal(); return; }
+
+        const pickUser = e.target.closest('[data-pick-user]');
+        if (pickUser) {
+          const targetName = pickUser.dataset.pickUser;
+          if (session.verifiedUser === targetName) {
+            closeModal();
+            return;
+          }
+          openClaimManagerModal(targetName);
+          return;
+        }
+
+        const claimNow = e.target.closest('[data-claim-now]');
+        if (claimNow) {
+          openClaimManagerModal(claimNow.dataset.claimNow);
+          return;
+        }
+
+        if (e.target.closest('#btnBackToManagers')) {
+          openManagerModal();
+          return;
+        }
+
+        const resetPinBtn = e.target.closest('[data-reset-pin]');
+        if (resetPinBtn) {
+          const target = resetPinBtn.dataset.resetPin;
+          if (state.managerPins && state.managerPins[target]) {
+            delete state.managerPins[target];
+            if (session.verifiedUser === target) {
+              session.verifiedUser = null;
+              try { localStorage.removeItem('wf_verified_user'); } catch (e) {}
+            }
+            saveState();
+            renderAll();
+            showToast(`Cleared PIN for ${target}. They can claim their name again.`, 'info');
+          }
+          return;
+        }
+
+        if (e.target.closest('#togglePassAndPlay')) {
+          session.passAndPlay = !session.passAndPlay;
+          openManagerModal();
+          renderAll();
+          return;
+        }
+
+        const posBtn = e.target.closest('[data-pos-filter]');
+        if (posBtn) { session.posFilter = posBtn.dataset.posFilter; renderDraftView(); if (window.lucide) lucide.createIcons(); return; }
+
+        if (e.target.closest('#btnToggleDrafted')) { session.showDrafted = !session.showDrafted; renderDraftView(); if (window.lucide) lucide.createIcons(); return; }
+
+        const draftBtn = e.target.closest('[data-draft-id]');
+        if (draftBtn) { draftPlayer(draftBtn.dataset.draftId); return; }
+
+        if (e.target.closest('#btnRandomizePreDraft') || e.target.closest('#btnBoardRandomize')) {
+          randomizeDraftOrder();
+          return;
+        }
+
+        if (e.target.closest('#btnQuickUndo') || e.target.closest('#btnCommishUndo')) {
+          undoLastPick();
+          return;
+        }
+
+        if (e.target.closest('#btnSyncLive')) { syncLiveStatsFromApi(); return; }
+
+        if (e.target.closest('#btnToggleAutoRefresh')) {
+          session.autoRefresh = !session.autoRefresh;
+          if (session.autoRefreshTimer) { clearInterval(session.autoRefreshTimer); session.autoRefreshTimer = null; }
+          if (session.autoRefresh) {
+            syncLiveStatsFromApi();
+            session.autoRefreshTimer = setInterval(syncLiveStatsFromApi, 60000);
+          }
+          renderScoresView();
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        const togMgr = e.target.closest('[data-toggle-manager]');
+        if (togMgr) {
+          const idx = Number(togMgr.dataset.toggleManager);
+          session.expandedManagers[idx] = session.expandedManagers[idx] === false;
+          renderScoresView();
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        // Commissioner Actions
+        if (e.target.closest('#btnLockCommish')) {
+          session.commishUnlocked = false;
+          session.view = 'draft';
+          renderAll();
+          showToast('Commissioner Panel locked.', 'info');
+          return;
+        }
+
+        const incBtn = e.target.closest('[data-slot-inc]');
+        if (incBtn) {
+          const k = incBtn.dataset.slotInc;
+          state.rosterRules[k] = Math.min(10, (state.rosterRules[k] || 0) + 1);
+          saveState();
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        const decBtn = e.target.closest('[data-slot-dec]');
+        if (decBtn) {
+          const k = decBtn.dataset.slotDec;
+          if ((state.rosterRules[k] || 0) > 0 && getTotalRounds() > 1) {
+            state.rosterRules[k] -= 1;
+            saveState();
+            renderCommishView();
+            if (window.lucide) lucide.createIcons();
+          }
+          return;
+        }
+
+        const presetBtn = e.target.closest('[data-roster-preset]');
+        if (presetBtn) {
+          const presets = {
+            thanksgiving: { QB: 1, RB: 0, WR: 0, TE: 0, FLEX: 5, SUPERFLEX: 0, K: 0, DEF: 0 },
+            wildcard: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 2, SUPERFLEX: 0, K: 0, DEF: 0 },
+            divisional: { QB: 1, RB: 1, WR: 2, TE: 1, FLEX: 2, SUPERFLEX: 0, K: 0, DEF: 0 },
+            superbowl: { QB: 1, RB: 0, WR: 0, TE: 0, FLEX: 3, SUPERFLEX: 0, K: 0, DEF: 0 }
+          };
+          state.rosterRules = { ...presets[presetBtn.dataset.rosterPreset] };
+          saveState();
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+          showToast('Roster rules updated!', 'success');
+          return;
+        }
+
+        const teamBtn = e.target.closest('[data-toggle-team]');
+        if (teamBtn) {
+          const t = teamBtn.dataset.toggleTeam;
+          const idx = state.slate.activeTeams.indexOf(t);
+          if (idx >= 0) state.slate.activeTeams.splice(idx, 1);
+          else state.slate.activeTeams.push(t);
+          saveState();
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        function applySlateInputs() {
+          const combo = (document.getElementById('inpSlateWeekCombo').value || 'regular:15').split(':');
+          const sType = combo[0] || 'regular';
+          const wk = Number(combo[1]) || 15;
+          const season = Number(document.getElementById('inpSlateSeason').value) || 2026;
+          const opt = WEEK_OPTIONS.find(o => o.key === `${sType}:${wk}`);
+          const customName = document.getElementById('inpSlateName').value.trim();
+          state.slate.season = season;
+          state.slate.seasonType = sType;
+          state.slate.week = wk;
+          state.slate.name = customName || `${season} ${opt ? opt.label : 'Week ' + wk}`;
+        }
+
+        if (e.target.closest('#btnSaveSlate')) {
+          applySlateInputs();
+          saveState();
+          renderAll();
+          showToast('Weekly slate settings saved!', 'success');
+          return;
+        }
+
+        if (e.target.closest('#btnLoadWeekPool')) {
+          applySlateInputs();
+          const opt = WEEK_OPTIONS.find(o => o.key === `${state.slate.seasonType}:${state.slate.week}`);
+          if (opt) state.slate.name = `${state.slate.season} ${opt.label}`;
+          saveState();
+          loadWeekPlayersFromApi();
+          return;
+        }
+
+        const teamPreset = e.target.closest('[data-team-preset]');
+        if (teamPreset) {
+          const mode = teamPreset.dataset.teamPreset;
+          if (mode === 'all') {
+            state.slate.activeTeams = ['ARI','ATL','BAL','BUF','CAR','CHI','CIN','CLE','DAL','DEN','DET','GB','HOU','IND','JAX','KC','LAC','LAR','LV','MIA','MIN','NE','NO','NYG','NYJ','PHI','PIT','SEA','SF','TB','TEN','WAS'];
+          } else if (mode === 'sat15') {
+            state.slate.activeTeams = ['SEA', 'PHI', 'CHI', 'BUF'];
+          } else {
+            state.slate.activeTeams = [];
+          }
+          saveState();
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        function syncManagerInputsIntoState() {
+          const inputs = [...document.querySelectorAll('.mgr-name-input')];
+          if (inputs.length === state.managers.length) {
+            const oldNames = [...state.managers];
+            const newNames = inputs.map((inp, i) => inp.value.trim() || `Manager ${i + 1}`);
+            const nextPins = { ...(state.managerPins || {}) };
+            oldNames.forEach((oldN, i) => {
+              const newN = newNames[i];
+              if (oldN !== newN && nextPins[oldN]) {
+                nextPins[newN] = nextPins[oldN];
+                delete nextPins[oldN];
+                if (session.verifiedUser === oldN) {
+                  session.verifiedUser = newN;
+                  try { localStorage.setItem('wf_verified_user', newN); } catch (e) {}
+                }
+              }
+            });
+            state.managers = newNames;
+            state.managerPins = nextPins;
+          }
+        }
+
+        if (e.target.closest('#btnSaveManagers')) {
+          syncManagerInputsIntoState();
+          if (!state.managers.includes(session.currentUser)) session.currentUser = state.managers[0];
+          saveState();
+          renderAll();
+          showToast('Participant names updated!', 'success');
+          return;
+        }
+
+        if (e.target.closest('#btnMgrInc')) {
+          if (state.managers.length >= 12) {
+            showToast('Maximum of 12 participants supported.', 'info');
+            return;
+          }
+          const doAdd = () => {
+            syncManagerInputsIntoState();
+            const nextNum = state.managers.length + 1;
+            state.managers.push(`Manager ${nextNum}`);
+            session.expandedManagers[state.managers.length - 1] = true;
+            if (state.picks.length > 0) state.picks = [];
+            saveState();
+            renderAll();
+            showToast(`Added Manager ${nextNum} (${state.managers.length} participants).`, 'success');
+          };
+          if (state.picks.length > 0) {
+            openConfirmModal(
+              'Add Participant & Reset Draft?',
+              'Adding a participant mid-draft changes snake order and will clear existing picks. Continue?',
+              'Add & Reset Draft',
+              doAdd,
+              true
+            );
+          } else {
+            doAdd();
+          }
+          return;
+        }
+
+        const remBtn = e.target.closest('[data-remove-mgr]');
+        if (e.target.closest('#btnMgrDec') || remBtn) {
+          if (state.managers.length <= 2) {
+            showToast('Minimum of 2 participants required.', 'warn');
+            return;
+          }
+          const removeIdx = remBtn ? Number(remBtn.dataset.removeMgr) : (state.managers.length - 1);
+          const doRemove = () => {
+            syncManagerInputsIntoState();
+            const removedName = state.managers[removeIdx] || 'Participant';
+            state.managers.splice(removeIdx, 1);
+            if (!state.managers.includes(session.currentUser)) session.currentUser = state.managers[0];
+            if (state.picks.length > 0) state.picks = [];
+            saveState();
+            renderAll();
+            showToast(`Removed ${removedName} (${state.managers.length} participants).`, 'info');
+          };
+          if (state.picks.length > 0) {
+            openConfirmModal(
+              'Remove Participant & Reset Draft?',
+              'Removing a participant mid-draft changes snake order and will clear existing picks. Continue?',
+              'Remove & Reset Draft',
+              doRemove,
+              true
+            );
+          } else {
+            doRemove();
+          }
+          return;
+        }
+
+        if (e.target.closest('#btnCommishRandomize')) {
+          if (state.picks.length > 0) {
+            openConfirmModal(
+              'Randomize Order?',
+              'Picks have already been made. Randomizing now will shuffle the draft order for existing rounds. Usually you should Reset Draft first.',
+              'Randomize Anyway',
+              randomizeDraftOrder,
+              true
+            );
+          } else {
+            randomizeDraftOrder();
+          }
+          return;
+        }
+
+        if (e.target.closest('#btnSimQuarter')) { simulateLiveQuarter(); return; }
+
+        if (e.target.closest('#btnResetWeek')) {
+          openConfirmModal(
+            'Reset Draft for New Week?',
+            'This clears all drafted picks and resets live game stats to 0 while keeping your manager names and roster rules.',
+            'Reset Draft',
+            resetForNewWeek,
+            true
+          );
+          return;
+        }
+
+        if (e.target.closest('#btnSavePlayerOverride')) {
+          const pl = getPlayerById(session.selectedEditPlayerId);
+          if (!pl) return;
+          pl.projPpr = parseFloat(document.getElementById('edProj').value) || 0;
+          pl.status = document.getElementById('edStatus').value.trim() || 'Manual';
+          pl.stats = {
+            passYds: parseFloat(document.getElementById('edPassYds').value) || 0,
+            passTd: parseFloat(document.getElementById('edPassTd').value) || 0,
+            int: parseFloat(document.getElementById('edInt').value) || 0,
+            rushYds: parseFloat(document.getElementById('edRushYds').value) || 0,
+            rushTd: parseFloat(document.getElementById('edRushTd').value) || 0,
+            rec: parseFloat(document.getElementById('edRec').value) || 0,
+            recYds: parseFloat(document.getElementById('edRecYds').value) || 0,
+            recTd: parseFloat(document.getElementById('edRecTd').value) || 0,
+            twoPt: parseFloat(document.getElementById('edTwoPt').value) || 0,
+            fumLost: parseFloat(document.getElementById('edFum').value) || 0
+          };
+          saveState();
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+          showToast(`Saved ${pl.name} (${calcPpr(pl.stats).toFixed(2)} live pts).`, 'success');
+          return;
+        }
+
+        if (e.target.closest('#btnAddPlayer')) {
+          const name = document.getElementById('newPlName').value.trim();
+          const pos = document.getElementById('newPlPos').value;
+          const team = document.getElementById('newPlTeam').value.trim().toUpperCase();
+          const game = document.getElementById('newPlGame').value.trim() || `${team} Playoff`;
+          const projPpr = parseFloat(document.getElementById('newPlProj').value) || 0;
+          if (!name || !team) {
+            showToast('Enter at least a player name and 2-3 letter team code.', 'warn');
+            return;
+          }
+          const id = 'custom-' + Date.now();
+          state.players.unshift({ id, name, pos, team, game, projPpr, status: 'Scheduled', stats: EMPTY_STATS() });
+          if (!state.slate.activeTeams.includes(team)) state.slate.activeTeams.push(team);
+          session.selectedEditPlayerId = id;
+          saveState();
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+          showToast(`Added ${name} (${pos}, ${team}) to player pool!`, 'success');
+          return;
+        }
+
+        if (e.target.closest('#btnSavePin')) {
+          const newPin = document.getElementById('inpNewPin').value.trim();
+          if (newPin.length < 3) { showToast('PIN must be at least 3 characters.', 'warn'); return; }
+          state.commishPin = newPin;
+          saveState();
+          showToast('Commissioner PIN updated!', 'success');
+          return;
+        }
+
+        if (e.target.closest('#btnTestPush')) {
+          const turn = getCurrentTurn();
+          const onClock = turn ? state.managers[turn.managerIdx] : state.managers[0];
+          sendDraftPushAlert({
+            pickNum: state.picks.length || 1,
+            lastPickText: 'Test Alert: Draft room notifications are live!',
+            onClockManager: onClock
+          });
+          showToast(`Sent test push alert (On the clock: ${onClock}).`, 'info');
+          return;
+        }
+
+        if (e.target.closest('#btnSaveFirebase')) {
+          const url = document.getElementById('inpFirebaseUrl').value.trim();
+          state.firebaseUrl = url;
+          saveState(false);
+          configureCloudPolling();
+          if (url) {
+            pushToFirebase();
+            showToast('Connected to Firebase Realtime DB!', 'success');
+          } else {
+            showToast('Disconnected cloud sync (Local mode).', 'info');
+          }
+          renderHeader();
+          return;
+        }
+      });
+
+      document.addEventListener('input', (e) => {
+        if (e.target.id === 'draftSearchInput') {
+          session.search = e.target.value;
+          renderDraftView();
+          const inp = document.getElementById('draftSearchInput');
+          if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+          if (window.lucide) lucide.createIcons();
+        }
+      });
+
+      document.addEventListener('change', (e) => {
+        if (e.target.id === 'draftTeamSelect') {
+          session.teamFilter = e.target.value;
+          renderDraftView();
+          if (window.lucide) lucide.createIcons();
+        }
+        if (e.target.id === 'selEditPlayer') {
+          session.selectedEditPlayerId = e.target.value;
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+        }
+      });
+
+      document.addEventListener('submit', (e) => {
+        if (e.target.id === 'managerPinForm') {
+          e.preventDefault();
+          const target = e.target.dataset.targetManager;
+          const pin = (document.getElementById('managerPinInput').value || '').trim();
+          const errEl = document.getElementById('managerPinErr');
+          if (!state.managerPins) state.managerPins = {};
+          const existingPin = state.managerPins[target];
+
+          if (!existingPin) {
+            if (pin.length < 4) {
+              errEl.textContent = 'Please choose a PIN of at least 4 digits.';
+              errEl.classList.remove('hidden');
+              return;
+            }
+            state.managerPins[target] = pin;
+            session.currentUser = target;
+            session.verifiedUser = target;
+            try {
+              localStorage.setItem('wf_current_user', target);
+              localStorage.setItem('wf_verified_user', target);
+            } catch (err) {}
+            saveState();
+            closeModal();
+            renderAll();
+            if (session.pushMode === 'webpush' && 'serviceWorker' in navigator) {
+              navigator.serviceWorker.ready.then(reg => reg.pushManager.getSubscription()).then(sub => {
+                if (sub) savePushSubscriptionToFirebase(sub.toJSON());
+              }).catch(() => {});
+            }
+            showToast(`Claimed ${target}! Only you and the Commissioner can pick for this team.`, 'success');
+          } else {
+            if (pin === existingPin) {
+              session.currentUser = target;
+              session.verifiedUser = target;
+              try {
+                localStorage.setItem('wf_current_user', target);
+                localStorage.setItem('wf_verified_user', target);
+              } catch (err) {}
+              closeModal();
+              renderAll();
+              if (session.pushMode === 'webpush' && 'serviceWorker' in navigator) {
+                navigator.serviceWorker.ready.then(reg => reg.pushManager.getSubscription()).then(sub => {
+                  if (sub) savePushSubscriptionToFirebase(sub.toJSON());
+                }).catch(() => {});
+              }
+              showToast(`Signed in as ${target}.`, 'success');
+            } else {
+              errEl.textContent = 'Incorrect PIN. Ask the Commissioner to reset it if forgotten.';
+              errEl.classList.remove('hidden');
+            }
+          }
+          return;
+        }
+
+        if (e.target.id === 'commishPinForm') {
+          e.preventDefault();
+          const val = document.getElementById('commishPinInput').value.trim();
+          if (val === state.commishPin) {
+            session.commishUnlocked = true;
+            closeModal();
+            switchView('commish');
+            showToast('Commissioner Panel unlocked.', 'success');
+          } else {
+            document.getElementById('commishPinErr').classList.remove('hidden');
+          }
+        }
+      });
+
+      // Boot
+      configureCloudPolling();
+      renderAll();
+    })();
+  </script>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    }
+  </script>
+</body>
+</html>
