@@ -365,10 +365,37 @@
           if (!res.ok) return;
           const remote = await res.json();
           if (remote && Array.isArray(remote.managers) && Array.isArray(remote.players)) {
+            const prevJson = JSON.stringify({
+              picks: state.picks,
+              managers: state.managers,
+              managerPins: state.managerPins,
+              rosterRules: state.rosterRules,
+              slate: state.slate,
+              lastSyncTime: state.lastSyncTime
+            });
             const mergedPins = { ...(state.managerPins || {}), ...(remote.managerPins || {}) };
             state = { ...state, ...remote, managerPins: mergedPins };
             try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
-            renderAll();
+
+            // Do not wipe active text inputs or Commish form fields while typing
+            const activeTag = document.activeElement ? document.activeElement.tagName : '';
+            const isTyping = ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeTag);
+            if (isTyping || session.view === 'commish') {
+              renderHeader();
+              return;
+            }
+
+            const nextJson = JSON.stringify({
+              picks: state.picks,
+              managers: state.managers,
+              managerPins: state.managerPins,
+              rosterRules: state.rosterRules,
+              slate: state.slate,
+              lastSyncTime: state.lastSyncTime
+            });
+            if (prevJson !== nextJson) {
+              renderAll();
+            }
           }
         } catch (e) {}
       }
