@@ -882,6 +882,10 @@
       // 5. ACTIONS: RANDOMIZE, DRAFT, UNDO, RESET
       // ============================================================
       function randomizeDraftOrder() {
+        if (!session.commishUnlocked) {
+          showToast('Only the Commissioner can randomize the draft order.', 'warn');
+          return;
+        }
         const arr = [...state.managers];
         const rand = new Uint32Array(arr.length);
         if (window.crypto && window.crypto.getRandomValues) {
@@ -1267,7 +1271,7 @@
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                ${state.picks.length === 0 ? `
+                ${state.picks.length === 0 && session.commishUnlocked ? `
                   <button id="btnRandomizePreDraft" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-amber-950/30 transition">
                     <i data-lucide="shuffle" class="w-3.5 h-3.5"></i> Randomize Order
                   </button>
@@ -1466,7 +1470,7 @@
               <h2 class="text-base font-bold text-white">Snake Draft Board</h2>
               <p class="text-xs text-slate-400">${escapeHtml(state.slate.name)} • ${rounds} Rounds • ${state.picks.length}/${getTotalPicks()} Picked</p>
             </div>
-            ${state.picks.length === 0 ? `
+            ${state.picks.length === 0 && session.commishUnlocked ? `
               <button id="btnBoardRandomize" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5">
                 <i data-lucide="shuffle" class="w-3.5 h-3.5"></i> Randomize Order
               </button>
