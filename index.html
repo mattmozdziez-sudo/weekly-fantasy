@@ -373,8 +373,12 @@
               slate: state.slate,
               lastSyncTime: state.lastSyncTime
             });
-            const mergedPins = { ...(state.managerPins || {}), ...(remote.managerPins || {}) };
-            state = { ...state, ...remote, managerPins: mergedPins };
+            state = { ...state, ...remote, managerPins: remote.managerPins || {} };
+            if (session.verifiedUser && !(state.managerPins && state.managerPins[session.verifiedUser])) {
+              session.verifiedUser = null;
+              try { localStorage.removeItem('wf_verified_user'); } catch (e) {}
+              showToast('Your PIN was reset by the Commissioner. Please claim your name again.', 'info');
+            }
             try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
 
             // Do not wipe active text inputs or Commish form fields while typing
