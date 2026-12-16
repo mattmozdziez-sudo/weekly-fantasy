@@ -373,7 +373,7 @@
               slate: state.slate,
               lastSyncTime: state.lastSyncTime
             });
-            state = { ...state, ...remote, managerPins: remote.managerPins || {} };
+            state = { ...state, ...remote, picks: Array.isArray(remote.picks) ? remote.picks : [], managerPins: remote.managerPins || {} };
             if (session.verifiedUser && !(state.managerPins && state.managerPins[session.verifiedUser])) {
               session.verifiedUser = null;
               try { localStorage.removeItem('wf_verified_user'); } catch (e) {}
