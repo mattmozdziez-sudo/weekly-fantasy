@@ -7,9 +7,6 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Weekly Fantasy" />
-  <link rel="manifest" href="/manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-  <link rel="apple-touch-icon" href="/icon.svg" />
   <title>Weekly Fantasy — Any-Week Snake Draft & Live PPR Scorer</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
@@ -982,7 +979,7 @@
         showToast(`New draft order: ${arr.map((m, i) => `${i + 1}. ${m}`).join(' → ')}`, 'success');
       }
 
-      function draftPlayer(playerId) {
+      function draftPlayer(playerId, confirmed = false) {
         const turn = getCurrentTurn();
         if (!turn) {
           showToast('Draft is complete!', 'info');
@@ -1008,6 +1005,18 @@
 
         if (!canManagerDraftPos(turn.managerIdx, player.pos)) {
           showToast(`${activeManagerName} has no eligible slot left for ${player.pos}. Needs: ${getOpenSlotSummary(turn.managerIdx)}`, 'warn');
+          return;
+        }
+
+        if (!confirmed) {
+          openConfirmModal(
+            `Confirm Pick #${turn.pickNum} (Rd ${turn.round})`,
+            `Draft ${player.name} (${player.pos} • ${player.team}) for ${activeManagerName}?`,
+            'Yes, Draft',
+            () => draftPlayer(playerId, true)
+          );
+          const cancelBtn = document.querySelector('#modalContent [data-close-modal]');
+          if (cancelBtn) cancelBtn.textContent = 'No';
           return;
         }
 
@@ -2406,12 +2415,6 @@
       bootstrapHostedFirebase();
       renderAll();
     })();
-  </script>
-
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-    }
   </script>
 </body>
 </html>
