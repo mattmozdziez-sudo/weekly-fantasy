@@ -474,6 +474,7 @@
         if (session.alertsEnabled) {
           session.alertsEnabled = false;
           session.pushMode = 'off';
+          try { localStorage.setItem('wf_alerts_opted_out', '1'); } catch (e) {}
           renderHeader();
           showToast('Draft turn alerts paused on this device.', 'info');
           return;
@@ -529,6 +530,7 @@
                 await savePushSubscriptionToFirebase(sub.toJSON());
                 session.alertsEnabled = true;
                 session.pushMode = 'webpush';
+                try { localStorage.removeItem('wf_alerts_opted_out'); } catch (e) {}
                 renderHeader();
                 showToast(`Background push enabled for ${session.currentUser}!`, 'success');
                 return;
@@ -2426,9 +2428,28 @@
         }
       });
 
+      async function restorePushAlertState() {
+        try {
+          if (localStorage.getItem('wf_alerts_opted_out') === '1') return;
+        } catch (e) {}
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || location.protocol !== 'https:') return;
+        try {
+          if ('Notification' in window && Notification.permission !== 'granted') return;
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          if (sub) {
+            session.alertsEnabled = true;
+            session.pushMode = 'webpush';
+            renderHeader();
+            savePushSubscriptionToFirebase(sub.toJSON());
+          }
+        } catch (e) {}
+      }
+
       // Boot
       configureCloudPolling();
       bootstrapHostedFirebase();
+      restorePushAlertState();
       renderAll();
     })();
   </script>
