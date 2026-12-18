@@ -276,6 +276,8 @@
         showDrafted: false,
         autoRefresh: (() => { try { return localStorage.getItem('wf_auto_refresh') !== '0'; } catch (e) { return true; } })(),
         liveGamesActive: false,
+        liveGames: [],
+        gamesByTeam: {},
         autoRefreshTimer: null,
         syncTimer: null,
         selectedEditPlayerId: 'qb-allen',
@@ -837,15 +839,73 @@
         }
       }
 
-      async function areNflGamesLive() {
+      function normalizeNflTeam(abbr) {
+        const t = String(abbr || '').trim().toUpperCase();
+        if (t === 'WSH') return 'WAS';
+        if (t === 'JAC') return 'JAX';
+        if (t === 'LA') return 'LAR';
+        return t;
+      }
+
+      async function fetchEspnScoreboard() {
         try {
           const res = await fetch('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard');
           if (!res.ok) return false;
           const data = await res.json();
           const events = Array.isArray(data.events) ? data.events : [];
-          const active = events.some(ev => ev && ev.status && ev.status.type && ev.status.type.state === 'in');
-          session.liveGamesActive = active;
-          return active;
+          const games = [];
+          const byTeam = {};
+
+          for (const ev of events) {
+            const comp = ev && Array.isArray(ev.competitions) ? ev.competitions[0] : null;
+            if (!comp || !Array.isArray(comp.competitors) || comp.competitors.length < 2) continue;
+            const stType = (ev.status && ev.status.type) || {};
+            const stateCode = stType.state || 'pre'; // 'in' | 'pre' | 'post'
+            const awayComp = comp.competitors.find(c => c.homeAway === 'away') || comp.competitors[1];
+            const homeComp = comp.competitors.find(c => c.homeAway === 'home') || comp.competitors[0];
+            const awayAbbr = normalizeNflTeam(awayComp && awayComp.team ? awayComp.team.abbreviation : '');
+            const homeAbbr = normalizeNflTeam(homeComp && homeComp.team ? homeComp.team.abbreviation : '');
+            if (!awayAbbr || !homeAbbr) continue;
+
+            const situation = comp.situation || {};
+            let possessionAbbr = null;
+            if (stateCode === 'in' && situation.possession) {
+              const possId = String(situation.possession);
+              if (awayComp && awayComp.team && String(awayComp.team.id) === possId) possessionAbbr = awayAbbr;
+              else if (homeComp && homeComp.team && String(homeComp.team.id) === possId) possessionAbbr = homeAbbr;
+            }
+
+            let detail = stType.shortDetail || stType.detail || '';
+            if (stateCode === 'in') {
+              const period = ev.status && ev.status.period;
+              const clock = ev.status && ev.status.displayClock;
+              if (detail.toLowerCase().includes('half')) detail = 'Halftime';
+              else if (period && clock) detail = `${period <= 4 ? 'Q' + period : 'OT'} • ${clock}`;
+            } else if (stateCode === 'post') {
+              detail = detail || 'Final';
+            }
+
+            const gameObj = {
+              id: ev.id,
+              state: stateCode,
+              detail,
+              away: { abbr: awayAbbr, score: awayComp && awayComp.score != null ? String(awayComp.score) : '0' },
+              home: { abbr: homeAbbr, score: homeComp && homeComp.score != null ? String(homeComp.score) : '0' },
+              possessionAbbr,
+              isRedZone: Boolean(stateCode === 'in' && situation.isRedZone)
+            };
+            games.push(gameObj);
+            byTeam[awayAbbr] = gameObj;
+            byTeam[homeAbbr] = gameObj;
+          }
+
+          const stateOrder = { in: 0, pre: 1, post: 2 };
+          games.sort((a, b) => (stateOrder[a.state] ?? 3) - (stateOrder[b.state] ?? 3));
+
+          session.liveGames = games;
+          session.gamesByTeam = byTeam;
+          session.liveGamesActive = games.some(g => g.state === 'in');
+          return session.liveGamesActive;
         } catch (e) {
           return false;
         }
@@ -853,12 +913,15 @@
 
       async function autoSyncTick() {
         if (!session.autoRefresh) return;
-        // Skip auto-sync during an active draft to avoid Firebase write collisions
+        const live = await fetchEspnScoreboard();
+        // Skip Sleeper stats write during an active draft to avoid Firebase write collisions
         if (getCurrentTurn() !== null) {
-          session.liveGamesActive = false;
+          if (session.view === 'scores') {
+            renderScoresView();
+            if (window.lucide) lucide.createIcons();
+          }
           return;
         }
-        const live = await areNflGamesLive();
         if (live) {
           await syncLiveStatsFromApi({ silent: true });
         } else if (session.view === 'scores') {
@@ -882,7 +945,8 @@
         try {
           const [stRes, prRes] = await Promise.all([
             fetch(statsUrl),
-            fetch(projUrl)
+            fetch(projUrl),
+            fetchEspnScoreboard()
           ]);
 
           if (stRes.ok) {
@@ -1687,19 +1751,55 @@
             }
             const p = s.player;
             const live = calcPpr(p.stats);
+            const teamNorm = normalizeNflTeam(p.team);
+            const gm = session.gamesByTeam && session.gamesByTeam[teamNorm];
+            const onOffense = Boolean(gm && gm.state === 'in' && p.pos !== 'DEF' && gm.possessionAbbr === teamNorm);
+            const inRedZone = Boolean(onOffense && gm.isRedZone);
+
+            let gameStatusHtml = '';
+            if (gm) {
+              const myScore = gm.away.abbr === teamNorm ? gm.away.score : gm.home.score;
+              const oppAbbr = gm.away.abbr === teamNorm ? gm.home.abbr : gm.away.abbr;
+              const oppScore = gm.away.abbr === teamNorm ? gm.home.score : gm.away.score;
+              if (gm.state === 'in') {
+                gameStatusHtml = `
+                  <div class="flex items-center gap-1.5 mt-1 text-[10px] font-semibold ${onOffense ? 'text-emerald-400' : 'text-slate-300'}">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 ${onOffense ? 'animate-pulse' : ''}"></span>
+                    <span>${escapeHtml(teamNorm)} ${escapeHtml(myScore)} - ${escapeHtml(oppAbbr)} ${escapeHtml(oppScore)} • ${escapeHtml(gm.detail)}</span>
+                  </div>
+                `;
+              } else if (gm.state === 'post') {
+                gameStatusHtml = `
+                  <div class="mt-1 text-[10px] font-semibold text-slate-500">
+                    ${escapeHtml(gm.detail)} • ${escapeHtml(teamNorm)} ${escapeHtml(myScore)} - ${escapeHtml(oppAbbr)} ${escapeHtml(oppScore)}
+                  </div>
+                `;
+              } else {
+                const vsSep = gm.away.abbr === teamNorm ? '@' : 'vs';
+                gameStatusHtml = `
+                  <div class="mt-1 text-[10px] font-semibold text-sky-400/90">
+                    ${escapeHtml(gm.detail)} • ${escapeHtml(teamNorm)} ${vsSep} ${escapeHtml(oppAbbr)}
+                  </div>
+                `;
+              }
+            }
+
             return `
-              <div class="flex items-center justify-between gap-2 py-2 px-3 rounded-xl bg-slate-900/70 border border-slate-800/80">
+              <div class="flex items-center justify-between gap-2 py-2.5 px-3 rounded-xl ${onOffense ? 'bg-slate-900/85 border border-emerald-500/35' : 'bg-slate-900/70 border border-slate-800/80'}">
                 <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${POS_BADGE[p.pos] || ''}">${SLOT_META[s.slotType].label}</span>
                     <span class="text-xs sm:text-sm font-semibold text-white truncate">${escapeHtml(p.name)}</span>
-                    <span class="text-[11px] text-slate-400 shrink-0">${p.team}</span>
+                    ${onOffense ? `<span class="text-sm leading-none shrink-0" title="${escapeAttr(teamNorm)} is on offense">🏈</span>` : ''}
+                    ${inRedZone ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-extrabold tracking-wide shrink-0">RZ</span>` : ''}
+                    <span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(p.team)}</span>
                   </div>
                   <div class="text-[11px] text-slate-400 mt-0.5 truncate">${escapeHtml(formatStatLine(p))}</div>
+                  ${gameStatusHtml}
                 </div>
                 <div class="text-right shrink-0">
-                  <div class="text-sm font-extrabold text-emerald-400">${live.toFixed(2)}</div>
-                  <div class="text-[10px] text-amber-300/90">Proj ${p.projPpr.toFixed(1)} • <span class="text-slate-400">${escapeHtml(p.status)}</span></div>
+                  <div class="text-sm font-extrabold ${live > 0 ? 'text-emerald-400' : 'text-slate-400'}">${live.toFixed(2)}</div>
+                  <div class="text-[10px] text-amber-300/90">Proj ${p.projPpr.toFixed(1)}</div>
                 </div>
               </div>
             `;
@@ -1733,7 +1833,39 @@
           `;
         }).join('');
 
-        el.innerHTML = `${topBar}<div class="space-y-3">${cardsHtml}</div>`;
+        const gamesStripHtml = (session.liveGames && session.liveGames.length) ? `
+          <div class="flex gap-2 overflow-x-auto pb-1">
+            ${session.liveGames.map(g => {
+              const isLive = g.state === 'in';
+              const isFinal = g.state === 'post';
+              const awayOff = isLive && g.possessionAbbr === g.away.abbr;
+              const homeOff = isLive && g.possessionAbbr === g.home.abbr;
+              return `
+                <div class="shrink-0 rounded-xl bg-[#111827] border ${isLive ? 'border-emerald-500/40' : 'border-slate-800'} px-3 py-2 min-w-[152px] ${isFinal ? 'opacity-85' : (!isLive ? 'opacity-80' : '')}">
+                  <div class="flex items-center justify-between gap-1.5 text-[10px] font-bold mb-1">
+                    ${isLive
+                      ? `<span class="flex items-center gap-1 text-emerald-400"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> ${escapeHtml(g.detail)}</span>`
+                      : `<span class="${isFinal ? 'text-slate-400' : 'text-sky-400'}">${escapeHtml(g.detail)}</span>`
+                    }
+                    ${g.isRedZone ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-extrabold">RZ</span>` : ''}
+                  </div>
+                  <div class="space-y-0.5 text-xs font-bold">
+                    <div class="flex items-center justify-between ${awayOff ? 'text-white' : 'text-slate-300'}">
+                      <span class="flex items-center gap-1">${escapeHtml(g.away.abbr)}${awayOff ? ' <span title="On Offense">🏈</span>' : ''}</span>
+                      <span>${isLive || isFinal ? escapeHtml(g.away.score) : '—'}</span>
+                    </div>
+                    <div class="flex items-center justify-between ${homeOff ? 'text-white' : 'text-slate-300'}">
+                      <span class="flex items-center gap-1">${escapeHtml(g.home.abbr)}${homeOff ? ' <span title="On Offense">🏈</span>' : ''}</span>
+                      <span>${isLive || isFinal ? escapeHtml(g.home.score) : '—'}</span>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : '';
+
+        el.innerHTML = `${topBar}${gamesStripHtml}<div class="space-y-3">${cardsHtml}</div>`;
       }
 
       // ---- VIEW 4: COMMISSIONER EDIT PANEL (PIN-PROTECTED) ----
@@ -2495,6 +2627,13 @@
         if (session.autoRefresh) {
           autoSyncTick();
           restoreAutoRefreshState();
+        } else {
+          fetchEspnScoreboard().then(() => {
+            if (session.view === 'scores') {
+              renderScoresView();
+              if (window.lucide) lucide.createIcons();
+            }
+          });
         }
       });
       restorePushAlertState();
