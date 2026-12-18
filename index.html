@@ -274,7 +274,8 @@
         posFilter: 'ALL',
         teamFilter: 'ALL',
         showDrafted: false,
-        autoRefresh: false,
+        autoRefresh: (() => { try { return localStorage.getItem('wf_auto_refresh') !== '0'; } catch (e) { return true; } })(),
+        liveGamesActive: false,
         autoRefreshTimer: null,
         syncTimer: null,
         selectedEditPlayerId: 'qb-allen',
@@ -836,14 +837,45 @@
         }
       }
 
-      async function syncLiveStatsFromApi() {
+      async function areNflGamesLive() {
+        try {
+          const res = await fetch('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard');
+          if (!res.ok) return false;
+          const data = await res.json();
+          const events = Array.isArray(data.events) ? data.events : [];
+          const active = events.some(ev => ev && ev.status && ev.status.type && ev.status.type.state === 'in');
+          session.liveGamesActive = active;
+          return active;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      async function autoSyncTick() {
+        if (!session.autoRefresh) return;
+        // Skip auto-sync during an active draft to avoid Firebase write collisions
+        if (getCurrentTurn() !== null) {
+          session.liveGamesActive = false;
+          return;
+        }
+        const live = await areNflGamesLive();
+        if (live) {
+          await syncLiveStatsFromApi({ silent: true });
+        } else if (session.view === 'scores') {
+          renderScoresView();
+          if (window.lucide) lucide.createIcons();
+        }
+      }
+
+      async function syncLiveStatsFromApi(opts = {}) {
+        const silent = Boolean(opts && opts.silent);
         const season = state.slate.season || 2026;
         const week = state.slate.week || 19;
         const sType = state.slate.seasonType || 'post';
         const statsUrl = `https://api.sleeper.com/stats/nfl/${season}/${week}?season_type=${sType}&position[]=QB&position[]=RB&position[]=WR&position[]=TE&position[]=K&position[]=DEF`;
         const projUrl = `https://api.sleeper.com/projections/nfl/${season}/${week}?season_type=${sType}&position[]=QB&position[]=RB&position[]=WR&position[]=TE&position[]=K&position[]=DEF`;
 
-        showToast('Syncing live stats & projections from Sleeper...', 'info');
+        if (!silent) showToast('Syncing live stats & projections from Sleeper...', 'info');
         let matchedStats = 0;
         let matchedProj = 0;
 
@@ -910,13 +942,15 @@
           saveState();
           renderAll();
 
-          if (matchedStats > 0 || matchedProj > 0) {
-            showToast(`Synced ${matchedStats} live stat lines & ${matchedProj} projections.`, 'success');
-          } else {
-            showToast(`Connected to Sleeper (Week ${week}) — no active game stats posted yet.`, 'info');
+          if (!silent) {
+            if (matchedStats > 0 || matchedProj > 0) {
+              showToast(`Synced ${matchedStats} live stat lines & ${matchedProj} projections.`, 'success');
+            } else {
+              showToast(`Connected to Sleeper (Week ${week}) — no active game stats posted yet.`, 'info');
+            }
           }
         } catch (err) {
-          showToast('Live API unavailable right now — using current loaded stats & projections.', 'warn');
+          if (!silent) showToast('Live API unavailable right now — using current loaded stats & projections.', 'warn');
         }
       }
 
@@ -1631,8 +1665,8 @@
               <button id="btnSyncLive" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync Live
               </button>
-              <button id="btnToggleAutoRefresh" class="px-3 py-2 rounded-xl border text-xs font-semibold transition ${session.autoRefresh ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-800 text-slate-400'}">
-                Auto (60s): ${session.autoRefresh ? 'ON' : 'OFF'}
+              <button id="btnToggleAutoRefresh" class="px-3 py-2 rounded-xl border text-xs font-semibold transition ${session.autoRefresh ? (session.liveGamesActive ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-sky-500/15 border-sky-500/40 text-sky-300') : 'bg-slate-900 border-slate-800 text-slate-400'}">
+                Auto: ${session.autoRefresh ? (session.liveGamesActive ? 'LIVE (60s)' : 'Standby') : 'OFF'}
               </button>
             </div>
           </div>
@@ -2010,10 +2044,13 @@
 
         if (e.target.closest('#btnToggleAutoRefresh')) {
           session.autoRefresh = !session.autoRefresh;
+          try { localStorage.setItem('wf_auto_refresh', session.autoRefresh ? '1' : '0'); } catch (err) {}
           if (session.autoRefreshTimer) { clearInterval(session.autoRefreshTimer); session.autoRefreshTimer = null; }
           if (session.autoRefresh) {
-            syncLiveStatsFromApi();
-            session.autoRefreshTimer = setInterval(syncLiveStatsFromApi, 60000);
+            autoSyncTick();
+            session.autoRefreshTimer = setInterval(autoSyncTick, 60000);
+          } else {
+            session.liveGamesActive = false;
           }
           renderScoresView();
           if (window.lucide) lucide.createIcons();
@@ -2446,9 +2483,20 @@
         } catch (e) {}
       }
 
+      function restoreAutoRefreshState() {
+        if (!session.autoRefresh) return;
+        if (session.autoRefreshTimer) clearInterval(session.autoRefreshTimer);
+        session.autoRefreshTimer = setInterval(autoSyncTick, 60000);
+      }
+
       // Boot
       configureCloudPolling();
-      bootstrapHostedFirebase();
+      bootstrapHostedFirebase().finally(() => {
+        if (session.autoRefresh) {
+          autoSyncTick();
+          restoreAutoRefreshState();
+        }
+      });
       restorePushAlertState();
       renderAll();
     })();
