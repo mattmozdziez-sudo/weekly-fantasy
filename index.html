@@ -875,20 +875,29 @@
               else if (homeComp && homeComp.team && String(homeComp.team.id) === possId) possessionAbbr = homeAbbr;
             }
 
+            const period = ev.status && ev.status.period ? Number(ev.status.period) : 0;
+            const clock = (ev.status && ev.status.displayClock) || '';
             let detail = stType.shortDetail || stType.detail || '';
             if (stateCode === 'in') {
-              const period = ev.status && ev.status.period;
-              const clock = ev.status && ev.status.displayClock;
               if (detail.toLowerCase().includes('half')) detail = 'Halftime';
               else if (period && clock) detail = `${period <= 4 ? 'Q' + period : 'OT'} • ${clock}`;
             } else if (stateCode === 'post') {
               detail = detail || 'Final';
+            } else if (stateCode === 'pre' && ev.date) {
+              const dt = new Date(ev.date);
+              if (!isNaN(dt.getTime())) {
+                const dayStr = dt.toLocaleDateString([], { weekday: 'short' });
+                const timeStr = dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+                detail = `${dayStr} • ${timeStr}`;
+              }
             }
 
             const gameObj = {
               id: ev.id,
               state: stateCode,
               detail,
+              period,
+              clock,
               away: { abbr: awayAbbr, score: awayComp && awayComp.score != null ? String(awayComp.score) : '0' },
               home: { abbr: homeAbbr, score: homeComp && homeComp.score != null ? String(homeComp.score) : '0' },
               possessionAbbr,
@@ -909,6 +918,37 @@
         } catch (e) {
           return false;
         }
+      }
+
+      function getRemainingMinutes(gm) {
+        if (!gm || gm.state === 'pre') return 60;
+        if (gm.state === 'post') return 0;
+        if (String(gm.detail || '').toLowerCase().includes('half')) return 30;
+        const p = Number(gm.period) || 1;
+        const parts = String(gm.clock || '0:00').split(':');
+        const minsInQ = (parseInt(parts[0], 10) || 0) + ((parseInt(parts[1], 10) || 0) / 60);
+        if (p <= 4) {
+          return Math.max(0, Math.min(60, ((4 - p) * 15) + minsInQ));
+        }
+        // Overtime: cap remaining projection weight conservatively
+        return Math.max(0, Math.min(5, minsInQ));
+      }
+
+      function calcPlayerLiveProj(player) {
+        const preProj = Number(player.projPpr) || 0;
+        const livePts = calcPpr(player.stats);
+        const teamNorm = normalizeNflTeam(player.team);
+        const gm = session.gamesByTeam && session.gamesByTeam[teamNorm];
+        if (!gm || gm.state === 'pre') {
+          return { teamProj: preProj, displayProj: preProj, preProj, isLive: false, isFinal: false };
+        }
+        if (gm.state === 'post') {
+          // Team projection locks to actual final score; player row preserves original pre-game projection
+          return { teamProj: livePts, displayProj: preProj, preProj, isLive: false, isFinal: true };
+        }
+        const minsLeft = getRemainingMinutes(gm);
+        const liveProj = Math.round((livePts + preProj * (minsLeft / 60)) * 100) / 100;
+        return { teamProj: liveProj, displayProj: liveProj, preProj, isLive: true, isFinal: false };
       }
 
       async function autoSyncTick() {
@@ -992,6 +1032,8 @@
                 }
               }
               for (const p of state.players) {
+                const gm = session.gamesByTeam && session.gamesByTeam[normalizeNflTeam(p.team)];
+                if (gm && (gm.state === 'in' || gm.state === 'post') && (p.projPpr || 0) > 0) continue;
                 const pr = byName[normalizeName(p.name)];
                 if (typeof pr === 'number' && pr > 0) {
                   p.projPpr = Math.round(pr * 100) / 100;
@@ -1704,7 +1746,7 @@
           for (const s of slots) {
             if (s.player) {
               liveTotal += calcPpr(s.player.stats);
-              projTotal += s.player.projPpr || 0;
+              projTotal += calcPlayerLiveProj(s.player).teamProj;
             }
           }
           return {
@@ -1799,7 +1841,14 @@
                 </div>
                 <div class="text-right shrink-0">
                   <div class="text-sm font-extrabold ${live > 0 ? 'text-emerald-400' : 'text-slate-400'}">${live.toFixed(2)}</div>
-                  <div class="text-[10px] text-amber-300/90">Proj ${p.projPpr.toFixed(1)}</div>
+                  ${(() => {
+                    const pj = calcPlayerLiveProj(p);
+                    if (pj.isLive) {
+                      const cls = pj.displayProj > pj.preProj + 0.05 ? 'text-emerald-400' : (pj.displayProj < pj.preProj - 0.05 ? 'text-rose-400' : 'text-amber-300/90');
+                      return `<div class="text-[10px] font-semibold ${cls}">Live Proj ${pj.displayProj.toFixed(1)}</div>`;
+                    }
+                    return `<div class="text-[10px] text-amber-300/90">Proj ${pj.preProj.toFixed(1)}</div>`;
+                  })()}
                 </div>
               </div>
             `;
