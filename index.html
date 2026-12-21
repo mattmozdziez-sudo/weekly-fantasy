@@ -1749,15 +1749,30 @@
               projTotal += calcPlayerLiveProj(s.player).teamProj;
             }
           }
+          let finalCount = 0;
+          let activeCount = 0;
+          for (const s of slots) {
+            if (s.player) {
+              const gm = session.gamesByTeam && session.gamesByTeam[normalizeNflTeam(s.player.team)];
+              if (gm && gm.state === 'post') finalCount++;
+              else if (gm && gm.state === 'in') activeCount++;
+            }
+          }
           return {
             idx,
             name,
             slots,
             pickedCount: getManagerPicks(idx).length,
+            finalCount,
+            activeCount,
             liveTotal: Math.round(liveTotal * 100) / 100,
             projTotal: Math.round(projTotal * 100) / 100
           };
-        }).sort((a, b) => (b.liveTotal - a.liveTotal) || (b.projTotal - a.projTotal));
+        }).sort((a, b) => (b.projTotal - a.projTotal) || (b.liveTotal - a.liveTotal));
+
+        const totalDraftedSlots = standings.reduce((acc, m) => acc + m.pickedCount, 0);
+        const totalFinalSlots = standings.reduce((acc, m) => acc + m.finalCount, 0);
+        const allGamesFinal = totalDraftedSlots > 0 && totalFinalSlots === totalDraftedSlots;
 
         const medals = ['🥇', '🥈', '🥉', '4th'];
 
@@ -1765,7 +1780,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 class="text-base font-bold text-white">Live PPR Leaderboard</h2>
-              <p class="text-xs text-slate-400">${escapeHtml(state.slate.name)} • Standard PPR Scoring</p>
+              <p class="text-xs text-slate-400">${escapeHtml(state.slate.name)} • ${allGamesFinal ? 'Final Standings' : 'Prelim Rank by Projected'}</p>
             </div>
             <div class="flex items-center gap-2">
               <button id="btnSyncLive" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition">
@@ -1793,9 +1808,13 @@
             }
             const p = s.player;
             const live = calcPpr(p.stats);
+            const pj = calcPlayerLiveProj(p);
             const teamNorm = normalizeNflTeam(p.team);
             const gm = session.gamesByTeam && session.gamesByTeam[teamNorm];
-            const onOffense = Boolean(gm && gm.state === 'in' && p.pos !== 'DEF' && gm.possessionAbbr === teamNorm);
+            const isLive = Boolean(gm && gm.state === 'in');
+            const isFinal = Boolean(gm && gm.state === 'post');
+            const isPending = !isLive && !isFinal;
+            const onOffense = Boolean(isLive && p.pos !== 'DEF' && gm.possessionAbbr === teamNorm);
             const inRedZone = Boolean(onOffense && gm.isRedZone);
 
             let gameStatusHtml = '';
@@ -1803,59 +1822,81 @@
               const myScore = gm.away.abbr === teamNorm ? gm.away.score : gm.home.score;
               const oppAbbr = gm.away.abbr === teamNorm ? gm.home.abbr : gm.away.abbr;
               const oppScore = gm.away.abbr === teamNorm ? gm.home.score : gm.away.score;
-              if (gm.state === 'in') {
+              if (isLive) {
                 gameStatusHtml = `
-                  <div class="flex items-center gap-1.5 mt-1 text-[10px] font-semibold ${onOffense ? 'text-emerald-400' : 'text-slate-300'}">
-                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 ${onOffense ? 'animate-pulse' : ''}"></span>
+                  <div class="flex items-center gap-1.5 mt-1 text-[10px] font-semibold ${onOffense ? 'text-emerald-400' : 'text-emerald-300/90'}">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                     <span>${escapeHtml(teamNorm)} ${escapeHtml(myScore)} - ${escapeHtml(oppAbbr)} ${escapeHtml(oppScore)} • ${escapeHtml(gm.detail)}</span>
                   </div>
                 `;
-              } else if (gm.state === 'post') {
+              } else if (isFinal) {
                 gameStatusHtml = `
-                  <div class="mt-1 text-[10px] font-semibold text-slate-500">
-                    ${escapeHtml(gm.detail)} • ${escapeHtml(teamNorm)} ${escapeHtml(myScore)} - ${escapeHtml(oppAbbr)} ${escapeHtml(oppScore)}
+                  <div class="flex items-center gap-1.5 mt-1 text-[10px] font-semibold text-slate-500">
+                    <span class="px-1.5 py-0.2 rounded bg-slate-800 border border-slate-700/80 text-slate-300 text-[9px] font-bold uppercase tracking-wide">Final</span>
+                    <span>${escapeHtml(teamNorm)} ${escapeHtml(myScore)} - ${escapeHtml(oppAbbr)} ${escapeHtml(oppScore)}</span>
                   </div>
                 `;
               } else {
                 const vsSep = gm.away.abbr === teamNorm ? '@' : 'vs';
                 gameStatusHtml = `
-                  <div class="mt-1 text-[10px] font-semibold text-sky-400/90">
-                    ${escapeHtml(gm.detail)} • ${escapeHtml(teamNorm)} ${vsSep} ${escapeHtml(oppAbbr)}
+                  <div class="flex items-center gap-1.5 mt-1 text-[10px] font-semibold text-sky-400/90">
+                    <span class="w-1.5 h-1.5 rounded-full bg-sky-400/80"></span>
+                    <span>${escapeHtml(gm.detail)} • ${escapeHtml(teamNorm)} ${vsSep} ${escapeHtml(oppAbbr)}</span>
                   </div>
                 `;
               }
             }
 
+            const rowCardClass = isLive
+              ? (onOffense
+                  ? 'bg-emerald-950/25 border border-emerald-500/45 border-l-4 border-l-emerald-400'
+                  : 'bg-slate-900/85 border border-emerald-500/25 border-l-4 border-l-emerald-500/80')
+              : isFinal
+                ? 'bg-slate-950/75 border border-slate-800/60 border-l-4 border-l-slate-600 opacity-80'
+                : 'bg-slate-900/45 border border-slate-800/70 border-l-4 border-l-sky-500/60';
+
+            const scoreTextClass = isLive
+              ? 'text-emerald-400'
+              : isFinal
+                ? 'text-slate-100'
+                : 'text-slate-500';
+
+            const scoreDisplay = isPending && live === 0 ? '—' : live.toFixed(2);
+
+            let projBadgeHtml = '';
+            if (pj.isLive) {
+              const cls = pj.displayProj > pj.preProj + 0.05 ? 'text-emerald-400' : (pj.displayProj < pj.preProj - 0.05 ? 'text-rose-400' : 'text-amber-300/90');
+              projBadgeHtml = `<div class="text-[10px] font-semibold ${cls}">Live Proj ${pj.displayProj.toFixed(1)}</div>`;
+            } else if (isFinal) {
+              const beat = live >= pj.preProj;
+              projBadgeHtml = `<div class="text-[10px] font-medium ${beat ? 'text-emerald-400/80' : 'text-slate-400'}">Final • Proj ${pj.preProj.toFixed(1)}</div>`;
+            } else {
+              projBadgeHtml = `<div class="text-[10px] text-sky-300/90">Yet to Play • Proj ${pj.preProj.toFixed(1)}</div>`;
+            }
+
             return `
-              <div class="flex items-center justify-between gap-2 py-2.5 px-3 rounded-xl ${onOffense ? 'bg-slate-900/85 border border-emerald-500/35' : 'bg-slate-900/70 border border-slate-800/80'}">
+              <div class="flex items-center justify-between gap-2 py-2.5 px-3 rounded-xl ${rowCardClass}">
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${POS_BADGE[p.pos] || ''}">${SLOT_META[s.slotType].label}</span>
-                    <span class="text-xs sm:text-sm font-semibold text-white truncate">${escapeHtml(p.name)}</span>
+                    <span class="text-xs sm:text-sm font-semibold ${isFinal ? 'text-slate-200' : 'text-white'} truncate">${escapeHtml(p.name)}</span>
                     ${onOffense ? `<span class="text-sm leading-none shrink-0" title="${escapeAttr(teamNorm)} is on offense">🏈</span>` : ''}
                     ${inRedZone ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-extrabold tracking-wide shrink-0">RZ</span>` : ''}
                     <span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(p.team)}</span>
                   </div>
-                  <div class="text-[11px] text-slate-400 mt-0.5 truncate">${escapeHtml(formatStatLine(p))}</div>
+                  <div class="text-[11px] ${isPending ? 'text-slate-500' : 'text-slate-400'} mt-0.5 truncate">${escapeHtml(formatStatLine(p))}</div>
                   ${gameStatusHtml}
                 </div>
                 <div class="text-right shrink-0">
-                  <div class="text-sm font-extrabold ${live > 0 ? 'text-emerald-400' : 'text-slate-400'}">${live.toFixed(2)}</div>
-                  ${(() => {
-                    const pj = calcPlayerLiveProj(p);
-                    if (pj.isLive) {
-                      const cls = pj.displayProj > pj.preProj + 0.05 ? 'text-emerald-400' : (pj.displayProj < pj.preProj - 0.05 ? 'text-rose-400' : 'text-amber-300/90');
-                      return `<div class="text-[10px] font-semibold ${cls}">Live Proj ${pj.displayProj.toFixed(1)}</div>`;
-                    }
-                    return `<div class="text-[10px] text-amber-300/90">Proj ${pj.preProj.toFixed(1)}</div>`;
-                  })()}
+                  <div class="text-sm font-extrabold ${scoreTextClass}">${scoreDisplay}</div>
+                  ${projBadgeHtml}
                 </div>
               </div>
             `;
           }).join('');
 
           return `
-            <div class="rounded-2xl bg-[#111827] border ${rankIdx === 0 && m.liveTotal > 0 ? 'border-amber-500/40' : 'border-slate-800/90'} overflow-hidden">
+            <div class="rounded-2xl bg-[#111827] border ${rankIdx === 0 && (m.projTotal > 0 || m.liveTotal > 0) ? 'border-amber-500/40' : 'border-slate-800/90'} overflow-hidden">
               <button data-toggle-manager="${m.idx}" class="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition">
                 <div class="flex items-center gap-3 min-w-0">
                   <div class="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-sm font-bold shrink-0">${medals[rankIdx] || `#${rankIdx + 1}`}</div>
