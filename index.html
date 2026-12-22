@@ -255,7 +255,19 @@
             passYds: 0.04, passTd: 4, int: -2,
             rushYds: 0.1, rushTd: 6,
             rec: 1, recYds: 0.1, recTd: 6,
-            twoPt: 2, fumLost: -2
+            twoPt: 2, fumLost: -2,
+            stackBonuses: true,
+            yardageBonuses: {
+              pass1Yds: 300, pass1Pts: 0,
+              pass2Yds: 400, pass2Pts: 0,
+              pass3Yds: 500, pass3Pts: 0,
+              rush1Yds: 100, rush1Pts: 0,
+              rush2Yds: 150, rush2Pts: 0,
+              rush3Yds: 200, rush3Pts: 0,
+              rec1Yds: 100, rec1Pts: 0,
+              rec2Yds: 150, rec2Pts: 0,
+              rec3Yds: 200, rec3Pts: 0
+            }
           },
           picks: [],
           history: [], // { pickNum, round, managerIdx, playerId, slotType }
@@ -311,7 +323,18 @@
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && Array.isArray(parsed.managers) && Array.isArray(parsed.players)) {
-              return { ...createDefaultState(), ...parsed, managerPins: parsed.managerPins || {}, history: Array.isArray(parsed.history) ? parsed.history : [] };
+              const def = createDefaultState();
+              return {
+                ...def,
+                ...parsed,
+                scoring: {
+                  ...def.scoring,
+                  ...(parsed.scoring || {}),
+                  yardageBonuses: { ...def.scoring.yardageBonuses, ...((parsed.scoring && parsed.scoring.yardageBonuses) || {}) }
+                },
+                managerPins: parsed.managerPins || {},
+                history: Array.isArray(parsed.history) ? parsed.history : []
+              };
             }
           }
         } catch (e) {}
@@ -381,12 +404,19 @@
               managers: state.managers,
               managerPins: state.managerPins,
               rosterRules: state.rosterRules,
+              scoring: state.scoring,
               slate: state.slate,
               lastSyncTime: state.lastSyncTime
             });
+            const defSc = createDefaultState().scoring;
             state = {
               ...state,
               ...remote,
+              scoring: {
+                ...defSc,
+                ...(remote.scoring || {}),
+                yardageBonuses: { ...defSc.yardageBonuses, ...((remote.scoring && remote.scoring.yardageBonuses) || {}) }
+              },
               picks: Array.isArray(remote.picks) ? remote.picks : [],
               history: Array.isArray(remote.history) ? remote.history : [],
               managerPins: remote.managerPins || {}
@@ -412,6 +442,7 @@
               managers: state.managers,
               managerPins: state.managerPins,
               rosterRules: state.rosterRules,
+              scoring: state.scoring,
               slate: state.slate,
               lastSyncTime: state.lastSyncTime
             });
@@ -604,9 +635,54 @@
       // ============================================================
       // 3. SCORING, ROSTER RULES & SNAKE DRAFT ENGINE
       // ============================================================
+      function calcMilestoneBonus(stats) {
+        if (!stats || !state.scoring || !state.scoring.yardageBonuses) return { points: 0, labels: [] };
+        const yb = state.scoring.yardageBonuses;
+        const stack = state.scoring.stackBonuses !== false;
+        let points = 0;
+        const labels = [];
+
+        const evalCategory = (yds, tiers, tag) => {
+          const val = Number(yds) || 0;
+          const hitTiers = tiers
+            .filter(([t, p]) => t > 0 && p > 0 && val >= t)
+            .sort((a, b) => a[0] - b[0]);
+          if (!hitTiers.length) return;
+          if (stack) {
+            for (const [t, p] of hitTiers) {
+              points += p;
+              labels.push(`${t}+ ${tag} (+${p})`);
+            }
+          } else {
+            const [t, p] = hitTiers[hitTiers.length - 1];
+            points += p;
+            labels.push(`${t}+ ${tag} (+${p})`);
+          }
+        };
+
+        evalCategory(stats.passYds, [
+          [Number(yb.pass1Yds), Number(yb.pass1Pts)],
+          [Number(yb.pass2Yds), Number(yb.pass2Pts)],
+          [Number(yb.pass3Yds), Number(yb.pass3Pts)]
+        ], 'PaYd');
+        evalCategory(stats.rushYds, [
+          [Number(yb.rush1Yds), Number(yb.rush1Pts)],
+          [Number(yb.rush2Yds), Number(yb.rush2Pts)],
+          [Number(yb.rush3Yds), Number(yb.rush3Pts)]
+        ], 'RuYd');
+        evalCategory(stats.recYds, [
+          [Number(yb.rec1Yds), Number(yb.rec1Pts)],
+          [Number(yb.rec2Yds), Number(yb.rec2Pts)],
+          [Number(yb.rec3Yds), Number(yb.rec3Pts)]
+        ], 'ReYd');
+
+        return { points: Math.round(points * 100) / 100, labels };
+      }
+
       function calcPpr(stats) {
         if (!stats) return 0;
         const sc = state.scoring;
+        const bonus = calcMilestoneBonus(stats).points;
         const total =
           (stats.passYds || 0) * sc.passYds +
           (stats.passTd || 0) * sc.passTd +
@@ -617,7 +693,8 @@
           (stats.recYds || 0) * sc.recYds +
           (stats.recTd || 0) * sc.recTd +
           (stats.twoPt || 0) * sc.twoPt +
-          (stats.fumLost || 0) * sc.fumLost;
+          (stats.fumLost || 0) * sc.fumLost +
+          bonus;
         return Math.round(total * 100) / 100;
       }
 
@@ -749,6 +826,8 @@
         if (s.rec || s.recYds || s.recTd) parts.push(`${s.rec} Rec, ${s.recYds} Yd${s.recTd ? `, ${s.recTd} TD` : ''}`);
         if (s.twoPt) parts.push(`${s.twoPt} 2PT`);
         if (s.fumLost) parts.push(`${s.fumLost} FumL`);
+        const mb = calcMilestoneBonus(s);
+        if (mb.points > 0) parts.push(`⭐ +${mb.points} Bonus (${mb.labels.join(', ')})`);
         return parts.length ? parts.join(' • ') : 'No stats recorded yet';
       }
 
@@ -2364,6 +2443,62 @@
             </div>
           </div>
 
+          <!-- 1b. Yardage Milestone Scoring Bonuses -->
+          <div class="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+                  <i data-lucide="award" class="w-4 h-4 text-amber-400"></i> Yardage Milestone Bonuses
+                </h3>
+                <p class="text-[11px] text-slate-400">Award extra PPR points when players hit passing, rushing, or receiving yardage milestones (set bonus to 0 to disable).</p>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button id="btnBonusPresetStd" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-semibold text-amber-300">Preset: +2 / +3 / +5</button>
+                <button id="btnBonusPresetClear" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300">Clear All</button>
+              </div>
+            </div>
+            ${(() => {
+              const yb = (state.scoring && state.scoring.yardageBonuses) || {};
+              const rows = [
+                { label: 'Passing Tier 1', ydsId: 'ybPass1Yds', ptsId: 'ybPass1Pts', yds: yb.pass1Yds ?? 300, pts: yb.pass1Pts ?? 0, unit: 'Pass Yds' },
+                { label: 'Passing Tier 2', ydsId: 'ybPass2Yds', ptsId: 'ybPass2Pts', yds: yb.pass2Yds ?? 400, pts: yb.pass2Pts ?? 0, unit: 'Pass Yds' },
+                { label: 'Passing Tier 3', ydsId: 'ybPass3Yds', ptsId: 'ybPass3Pts', yds: yb.pass3Yds ?? 500, pts: yb.pass3Pts ?? 0, unit: 'Pass Yds' },
+                { label: 'Rushing Tier 1', ydsId: 'ybRush1Yds', ptsId: 'ybRush1Pts', yds: yb.rush1Yds ?? 100, pts: yb.rush1Pts ?? 0, unit: 'Rush Yds' },
+                { label: 'Rushing Tier 2', ydsId: 'ybRush2Yds', ptsId: 'ybRush2Pts', yds: yb.rush2Yds ?? 150, pts: yb.rush2Pts ?? 0, unit: 'Rush Yds' },
+                { label: 'Rushing Tier 3', ydsId: 'ybRush3Yds', ptsId: 'ybRush3Pts', yds: yb.rush3Yds ?? 200, pts: yb.rush3Pts ?? 0, unit: 'Rush Yds' },
+                { label: 'Receiving Tier 1', ydsId: 'ybRec1Yds', ptsId: 'ybRec1Pts', yds: yb.rec1Yds ?? 100, pts: yb.rec1Pts ?? 0, unit: 'Rec Yds' },
+                { label: 'Receiving Tier 2', ydsId: 'ybRec2Yds', ptsId: 'ybRec2Pts', yds: yb.rec2Yds ?? 150, pts: yb.rec2Pts ?? 0, unit: 'Rec Yds' },
+                { label: 'Receiving Tier 3', ydsId: 'ybRec3Yds', ptsId: 'ybRec3Pts', yds: yb.rec3Yds ?? 200, pts: yb.rec3Pts ?? 0, unit: 'Rec Yds' }
+              ];
+              return `
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  ${rows.map(r => `
+                    <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+                      <div class="text-[11px] font-bold text-slate-200">${r.label}</div>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <div>
+                          <label class="block text-[9px] text-slate-400">Threshold (${r.unit})</label>
+                          <input id="${r.ydsId}" type="number" min="0" step="10" value="${r.yds}" class="w-full mt-0.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white" />
+                        </div>
+                        <div>
+                          <label class="block text-[9px] text-slate-400">Bonus Pts</label>
+                          <input id="${r.ptsId}" type="number" min="0" step="0.5" value="${r.pts}" class="w-full mt-0.5 px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-xs font-bold text-amber-300" />
+                        </div>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              `;
+            })()}
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input id="chkStackBonuses" type="checkbox" ${state.scoring.stackBonuses !== false ? 'checked' : ''} class="rounded border-slate-700 bg-slate-900 text-emerald-500" />
+                <span>Stack milestones (e.g. hitting Tier 2 or 3 earns all lower-tier bonuses too)</span>
+              </label>
+              <button id="btnSaveBonuses" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">Save Scoring Bonuses</button>
+            </div>
+          </div>
+
           <!-- 2. Weekly Slate & Draft Controls -->
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div class="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
@@ -2845,6 +2980,71 @@
           } else {
             randomizeDraftOrder();
           }
+          return;
+        }
+
+        if (e.target.closest('#btnBonusPresetStd')) {
+          state.scoring.yardageBonuses = {
+            pass1Yds: 300, pass1Pts: 2,
+            pass2Yds: 400, pass2Pts: 3,
+            pass3Yds: 500, pass3Pts: 5,
+            rush1Yds: 100, rush1Pts: 2,
+            rush2Yds: 150, rush2Pts: 3,
+            rush3Yds: 200, rush3Pts: 5,
+            rec1Yds: 100, rec1Pts: 2,
+            rec2Yds: 150, rec2Pts: 3,
+            rec3Yds: 200, rec3Pts: 5
+          };
+          saveState();
+          renderAll();
+          showToast('Applied +2 / +3 / +5 yardage milestone bonuses!', 'success');
+          return;
+        }
+
+        if (e.target.closest('#btnBonusPresetClear')) {
+          const yb = state.scoring.yardageBonuses || {};
+          state.scoring.yardageBonuses = {
+            pass1Yds: yb.pass1Yds ?? 300, pass1Pts: 0,
+            pass2Yds: yb.pass2Yds ?? 400, pass2Pts: 0,
+            pass3Yds: yb.pass3Yds ?? 500, pass3Pts: 0,
+            rush1Yds: yb.rush1Yds ?? 100, rush1Pts: 0,
+            rush2Yds: yb.rush2Yds ?? 150, rush2Pts: 0,
+            rush3Yds: yb.rush3Yds ?? 200, rush3Pts: 0,
+            rec1Yds: yb.rec1Yds ?? 100, rec1Pts: 0,
+            rec2Yds: yb.rec2Yds ?? 150, rec2Pts: 0,
+            rec3Yds: yb.rec3Yds ?? 200, rec3Pts: 0
+          };
+          saveState();
+          renderAll();
+          showToast('Cleared all yardage milestone bonuses.', 'info');
+          return;
+        }
+
+        if (e.target.closest('#btnSaveBonuses')) {
+          state.scoring.stackBonuses = Boolean(document.getElementById('chkStackBonuses')?.checked);
+          state.scoring.yardageBonuses = {
+            pass1Yds: Math.max(0, parseInt(document.getElementById('ybPass1Yds')?.value, 10) || 0),
+            pass1Pts: Math.max(0, parseFloat(document.getElementById('ybPass1Pts')?.value) || 0),
+            pass2Yds: Math.max(0, parseInt(document.getElementById('ybPass2Yds')?.value, 10) || 0),
+            pass2Pts: Math.max(0, parseFloat(document.getElementById('ybPass2Pts')?.value) || 0),
+            pass3Yds: Math.max(0, parseInt(document.getElementById('ybPass3Yds')?.value, 10) || 0),
+            pass3Pts: Math.max(0, parseFloat(document.getElementById('ybPass3Pts')?.value) || 0),
+            rush1Yds: Math.max(0, parseInt(document.getElementById('ybRush1Yds')?.value, 10) || 0),
+            rush1Pts: Math.max(0, parseFloat(document.getElementById('ybRush1Pts')?.value) || 0),
+            rush2Yds: Math.max(0, parseInt(document.getElementById('ybRush2Yds')?.value, 10) || 0),
+            rush2Pts: Math.max(0, parseFloat(document.getElementById('ybRush2Pts')?.value) || 0),
+            rush3Yds: Math.max(0, parseInt(document.getElementById('ybRush3Yds')?.value, 10) || 0),
+            rush3Pts: Math.max(0, parseFloat(document.getElementById('ybRush3Pts')?.value) || 0),
+            rec1Yds: Math.max(0, parseInt(document.getElementById('ybRec1Yds')?.value, 10) || 0),
+            rec1Pts: Math.max(0, parseFloat(document.getElementById('ybRec1Pts')?.value) || 0),
+            rec2Yds: Math.max(0, parseInt(document.getElementById('ybRec2Yds')?.value, 10) || 0),
+            rec2Pts: Math.max(0, parseFloat(document.getElementById('ybRec2Pts')?.value) || 0),
+            rec3Yds: Math.max(0, parseInt(document.getElementById('ybRec3Yds')?.value, 10) || 0),
+            rec3Pts: Math.max(0, parseFloat(document.getElementById('ybRec3Pts')?.value) || 0)
+          };
+          saveState();
+          renderAll();
+          showToast('Yardage milestone bonuses saved & synced!', 'success');
           return;
         }
 
