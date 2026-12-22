@@ -69,6 +69,9 @@
         <button data-nav="scores" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
           <i data-lucide="activity" class="w-3.5 h-3.5"></i> Live Scores
         </button>
+        <button data-nav="history" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="trophy" class="w-3.5 h-3.5"></i> History
+        </button>
         <button id="desktopCommishTab" data-nav="commish" class="nav-btn hidden px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-amber-300">
           <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Commish
         </button>
@@ -98,12 +101,13 @@
     <section id="view-draft" class="view-section space-y-3"></section>
     <section id="view-board" class="view-section hidden space-y-3"></section>
     <section id="view-scores" class="view-section hidden space-y-3"></section>
+    <section id="view-history" class="view-section hidden space-y-4"></section>
     <section id="view-commish" class="view-section hidden space-y-4"></section>
   </main>
 
   <!-- Mobile Bottom Navigation -->
   <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0d1322]/95 backdrop-blur border-t border-slate-800 safe-bottom" aria-label="Mobile navigation">
-    <div id="mobileNavGrid" class="grid grid-cols-3 max-w-md mx-auto pt-1.5 px-2">
+    <div id="mobileNavGrid" class="grid grid-cols-4 max-w-md mx-auto pt-1.5 px-2">
       <button data-nav="draft" class="mobile-nav-btn flex flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-medium">
         <i data-lucide="list-plus" class="w-5 h-5"></i>
         <span>Draft</span>
@@ -115,6 +119,10 @@
       <button data-nav="scores" class="mobile-nav-btn flex flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-medium">
         <i data-lucide="activity" class="w-5 h-5"></i>
         <span>Scores</span>
+      </button>
+      <button data-nav="history" class="mobile-nav-btn flex flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="trophy" class="w-5 h-5"></i>
+        <span>History</span>
       </button>
       <button id="mobileCommishTab" data-nav="commish" class="mobile-nav-btn hidden flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-medium text-amber-300">
         <i data-lucide="shield-check" class="w-5 h-5"></i>
@@ -249,7 +257,8 @@
             rec: 1, recYds: 0.1, recTd: 6,
             twoPt: 2, fumLost: -2
           },
-          picks: [], // { pickNum, round, managerIdx, playerId, slotType }
+          picks: [],
+          history: [], // { pickNum, round, managerIdx, playerId, slotType }
           players: BASE_PLAYERS.map(p => ({
             ...p,
             status: 'Scheduled',
@@ -265,7 +274,7 @@
 
       // Runtime session state (not synced across devices)
       let session = {
-        view: 'draft',
+        view: (() => { try { const v = localStorage.getItem('wf_active_view'); return ['draft', 'board', 'scores', 'history'].includes(v) ? v : 'draft'; } catch (e) { return 'draft'; } })(),
         currentUser: (() => { try { return localStorage.getItem('wf_current_user') || 'Cil'; } catch (e) { return 'Cil'; } })(),
         verifiedUser: (() => { try { return localStorage.getItem('wf_verified_user') || null; } catch (e) { return null; } })(),
         passAndPlay: false,
@@ -282,6 +291,7 @@
         syncTimer: null,
         selectedEditPlayerId: 'qb-allen',
         expandedManagers: { 0: true, 1: true, 2: true, 3: true },
+        expandedHistoryWeeks: {},
         alertsEnabled: false,
         pushMode: 'off', // 'off' | 'webpush' | 'local'
         deviceId: (() => {
@@ -301,7 +311,7 @@
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && Array.isArray(parsed.managers) && Array.isArray(parsed.players)) {
-              return { ...createDefaultState(), ...parsed, managerPins: parsed.managerPins || {} };
+              return { ...createDefaultState(), ...parsed, managerPins: parsed.managerPins || {}, history: Array.isArray(parsed.history) ? parsed.history : [] };
             }
           }
         } catch (e) {}
@@ -367,13 +377,20 @@
           if (remote && Array.isArray(remote.managers) && Array.isArray(remote.players)) {
             const prevJson = JSON.stringify({
               picks: state.picks,
+              history: state.history,
               managers: state.managers,
               managerPins: state.managerPins,
               rosterRules: state.rosterRules,
               slate: state.slate,
               lastSyncTime: state.lastSyncTime
             });
-            state = { ...state, ...remote, picks: Array.isArray(remote.picks) ? remote.picks : [], managerPins: remote.managerPins || {} };
+            state = {
+              ...state,
+              ...remote,
+              picks: Array.isArray(remote.picks) ? remote.picks : [],
+              history: Array.isArray(remote.history) ? remote.history : [],
+              managerPins: remote.managerPins || {}
+            };
             if (session.verifiedUser && !(state.managerPins && state.managerPins[session.verifiedUser])) {
               session.verifiedUser = null;
               try { localStorage.removeItem('wf_verified_user'); } catch (e) {}
@@ -391,6 +408,7 @@
 
             const nextJson = JSON.stringify({
               picks: state.picks,
+              history: state.history,
               managers: state.managers,
               managerPins: state.managerPins,
               rosterRules: state.rosterRules,
@@ -1196,7 +1214,98 @@
         showToast(`Undid Pick #${removed.pickNum}: ${pl ? pl.name : 'Player'}`, 'info');
       }
 
+      function formatRosterRulesLabel(rules) {
+        if (!rules) return '';
+        const order = ['QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPERFLEX', 'K', 'DEF'];
+        const parts = [];
+        for (const key of order) {
+          const cnt = Number(rules[key]) || 0;
+          if (cnt > 0) parts.push(`${cnt} ${SLOT_META[key] ? SLOT_META[key].label : key}`);
+        }
+        return parts.join(' • ') || 'Custom Lineup';
+      }
+
+      function archiveCurrentWeek({ silent = false } = {}) {
+        if (!state.picks || state.picks.length === 0) {
+          if (!silent) showToast('No drafted picks to archive yet.', 'warn');
+          return false;
+        }
+        if (!Array.isArray(state.history)) state.history = [];
+
+        const standings = state.managers.map((name, idx) => {
+          const slots = assignDisplaySlots(idx);
+          let finalPts = 0;
+          let projPts = 0;
+          const roster = [];
+          for (const s of slots) {
+            if (s.player) {
+              const pts = Math.round(calcPpr(s.player.stats) * 100) / 100;
+              const pr = Number(s.player.projPpr) || 0;
+              finalPts += pts;
+              projPts += pr;
+              roster.push({
+                slotType: s.slotType,
+                playerId: s.player.id,
+                name: s.player.name,
+                pos: s.player.pos,
+                team: s.player.team,
+                pts,
+                projPpr: Math.round(pr * 100) / 100,
+                statLine: formatStatLine(s.player)
+              });
+            }
+          }
+          return {
+            name,
+            finalPts: Math.round(finalPts * 100) / 100,
+            projPts: Math.round(projPts * 100) / 100,
+            roster
+          };
+        }).sort((a, b) => (b.finalPts - a.finalPts) || (b.projPts - a.projPts))
+          .map((m, i) => ({ ...m, rank: i + 1 }));
+
+        const slateKey = `${state.slate.season || 2026}-${state.slate.seasonType || 'regular'}-${state.slate.week || 1}`;
+        const entry = {
+          id: 'wk-' + Date.now(),
+          slateKey,
+          slateName: state.slate.name || `Week ${state.slate.week || ''}`,
+          season: state.slate.season || 2026,
+          week: state.slate.week || 1,
+          seasonType: state.slate.seasonType || 'regular',
+          archivedAt: new Date().toISOString(),
+          rosterRules: { ...state.rosterRules },
+          rosterFormatLabel: formatRosterRulesLabel(state.rosterRules),
+          totalRounds: getTotalRounds(),
+          winner: standings[0] ? standings[0].name : '',
+          winnerPts: standings[0] ? standings[0].finalPts : 0,
+          standings
+        };
+
+        const existingIdx = state.history.findIndex(h => h && h.slateKey === slateKey);
+        if (existingIdx >= 0) {
+          state.history[existingIdx] = entry;
+        } else {
+          state.history.unshift(entry);
+        }
+
+        if (!silent) {
+          saveState();
+          renderAll();
+          showToast(`Saved "${entry.slateName}" to History!`, 'success');
+        }
+        return entry;
+      }
+
+      function deleteHistoryEntry(entryId) {
+        if (!Array.isArray(state.history)) return;
+        state.history = state.history.filter(h => h && h.id !== entryId);
+        saveState();
+        renderAll();
+        showToast('Removed week from History.', 'info');
+      }
+
       function resetForNewWeek() {
+        const archived = archiveCurrentWeek({ silent: true });
         state.picks = [];
         state.orderRandomized = false;
         for (const p of state.players) {
@@ -1207,7 +1316,11 @@
         state.lastSyncSource = null;
         saveState();
         renderAll();
-        showToast('Draft & live stats reset for the new week!', 'success');
+        if (archived) {
+          showToast(`Archived "${archived.slateName}" to History & reset for the new week!`, 'success');
+        } else {
+          showToast('Draft & live stats reset for the new week!', 'success');
+        }
       }
 
       // ============================================================
@@ -1400,6 +1513,9 @@
           return;
         }
         session.view = viewName;
+        if (['draft', 'board', 'scores', 'history'].includes(viewName)) {
+          try { localStorage.setItem('wf_active_view', viewName); } catch (e) {}
+        }
         renderAll();
       }
 
@@ -1431,16 +1547,16 @@
           deskCommish.classList.remove('hidden');
           mobCommish.classList.remove('hidden');
           mobCommish.classList.add('flex');
-          mobGrid.classList.remove('grid-cols-3');
-          mobGrid.classList.add('grid-cols-4');
+          mobGrid.classList.remove('grid-cols-4');
+          mobGrid.classList.add('grid-cols-5');
           lockBtn.classList.add('text-amber-300', 'border-amber-500/40', 'bg-amber-500/10');
           lockBtn.innerHTML = '<i data-lucide="unlock" class="w-4 h-4"></i>';
         } else {
           deskCommish.classList.add('hidden');
           mobCommish.classList.add('hidden');
           mobCommish.classList.remove('flex');
-          mobGrid.classList.remove('grid-cols-4');
-          mobGrid.classList.add('grid-cols-3');
+          mobGrid.classList.remove('grid-cols-5');
+          mobGrid.classList.add('grid-cols-4');
           lockBtn.classList.remove('text-amber-300', 'border-amber-500/40', 'bg-amber-500/10');
           lockBtn.innerHTML = '<i data-lucide="lock" class="w-4 h-4"></i>';
         }
@@ -1958,6 +2074,235 @@
         el.innerHTML = `${topBar}${gamesStripHtml}<div class="space-y-3">${cardsHtml}</div>`;
       }
 
+      // ---- VIEW 4: WEEKLY HISTORY, SEASON STANDINGS & FAVORITE PLAYERS ----
+      function renderHistoryView() {
+        const el = document.getElementById('view-history');
+        const history = Array.isArray(state.history) ? state.history : [];
+
+        if (!history.length) {
+          el.innerHTML = `
+            <div class="rounded-2xl bg-[#111827] border border-slate-800 p-6 text-center space-y-2.5">
+              <div class="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center mx-auto">
+                <i data-lucide="trophy" class="w-5 h-5"></i>
+              </div>
+              <h2 class="text-base font-bold text-white">No Archived Weeks Yet</h2>
+              <p class="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                When you finish a week and tap <strong class="text-slate-200">Reset Draft for New Week</strong> in the Commissioner panel, your final standings, lineup format, and drafted rosters will be automatically saved here.
+              </p>
+            </div>
+          `;
+          return;
+        }
+
+        // 1. Aggregate Season Standings + Favorite Players (by manager & league-wide)
+        const mgrStats = {};
+        const leaguePlayers = {};
+        const mgrPlayers = {};
+
+        for (const wk of history) {
+          const stList = Array.isArray(wk.standings) ? wk.standings : [];
+          for (const m of stList) {
+            const key = m.name;
+            if (!mgrStats[key]) {
+              mgrStats[key] = { name: key, wins: 0, weeks: 0, totalPts: 0, bestPts: 0, bestWeek: '' };
+            }
+            const ms = mgrStats[key];
+            ms.weeks += 1;
+            ms.totalPts = Math.round((ms.totalPts + (Number(m.finalPts) || 0)) * 100) / 100;
+            if (m.rank === 1) ms.wins += 1;
+            if ((Number(m.finalPts) || 0) >= ms.bestPts) {
+              ms.bestPts = Number(m.finalPts) || 0;
+              ms.bestWeek = wk.slateName || '';
+            }
+
+            if (!mgrPlayers[key]) mgrPlayers[key] = {};
+            const roster = Array.isArray(m.roster) ? m.roster : [];
+            for (const pl of roster) {
+              const pKey = normalizeName(pl.name);
+              if (!pKey) continue;
+              if (!leaguePlayers[pKey]) {
+                leaguePlayers[pKey] = { name: pl.name, pos: pl.pos, team: pl.team, count: 0, totalPts: 0 };
+              }
+              leaguePlayers[pKey].count += 1;
+              leaguePlayers[pKey].totalPts += Number(pl.pts) || 0;
+
+              if (!mgrPlayers[key][pKey]) {
+                mgrPlayers[key][pKey] = { name: pl.name, pos: pl.pos, team: pl.team, count: 0, totalPts: 0 };
+              }
+              mgrPlayers[key][pKey].count += 1;
+              mgrPlayers[key][pKey].totalPts += Number(pl.pts) || 0;
+            }
+          }
+        }
+
+        const seasonRows = Object.values(mgrStats)
+          .sort((a, b) => (b.wins - a.wins) || (b.totalPts - a.totalPts));
+
+        const medals = ['🥇', '🥈', '🥉'];
+        const seasonHtml = `
+          <div class="rounded-2xl bg-[#111827] border border-slate-800 overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                  <i data-lucide="trophy" class="w-4 h-4 text-amber-400"></i> Season Standings
+                </h2>
+                <p class="text-[11px] text-slate-400">${history.length} ${history.length === 1 ? 'week' : 'weeks'} archived</p>
+              </div>
+            </div>
+            <div class="divide-y divide-slate-800/70">
+              ${seasonRows.map((m, idx) => {
+                const avg = m.weeks ? (m.totalPts / m.weeks) : 0;
+                return `
+                  <div class="px-4 py-3 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-8 h-8 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-sm font-bold shrink-0">${medals[idx] || `#${idx + 1}`}</div>
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          <span class="text-sm font-bold text-white truncate">${escapeHtml(m.name)}</span>
+                          ${m.wins > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold">🏆 ${m.wins} ${m.wins === 1 ? 'Win' : 'Wins'}</span>` : ''}
+                        </div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">${m.weeks} ${m.weeks === 1 ? 'wk' : 'wks'} • Avg ${avg.toFixed(1)} • High ${m.bestPts.toFixed(1)}</div>
+                      </div>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <div class="text-base font-black text-emerald-400">${m.totalPts.toFixed(2)}</div>
+                      <div class="text-[10px] text-slate-400">Total Pts</div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+
+        // 2. Favorite Players Card (Manager Favorites + League Most Drafted)
+        const topLeaguePlayers = Object.values(leaguePlayers)
+          .sort((a, b) => (b.count - a.count) || (b.totalPts - a.totalPts))
+          .slice(0, 5);
+
+        const managerFavCards = seasonRows.map(m => {
+          const list = Object.values(mgrPlayers[m.name] || {})
+            .sort((a, b) => (b.count - a.count) || (b.totalPts - a.totalPts));
+          const top = list[0];
+          if (!top) return '';
+          const avgPts = top.count ? (top.totalPts / top.count) : 0;
+          return `
+            <div class="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wide">${escapeHtml(m.name)}'s Favorite</div>
+                <div class="flex items-center gap-1.5 mt-0.5">
+                  <span class="px-1.5 py-0.5 rounded text-[9px] font-bold border ${POS_BADGE[top.pos] || ''}">${escapeHtml(top.pos)}</span>
+                  <span class="text-xs font-bold text-white truncate">${escapeHtml(top.name)}</span>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-xs font-extrabold text-amber-300">${top.count}x</div>
+                <div class="text-[10px] text-slate-400">Avg ${avgPts.toFixed(1)}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const favPlayersHtml = `
+          <div class="rounded-2xl bg-[#111827] border border-slate-800 p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="star" class="w-4 h-4 text-amber-400"></i> Favorite & Most-Drafted Players
+              </h3>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${managerFavCards}</div>
+            ${topLeaguePlayers.length ? `
+              <div class="pt-2 border-t border-slate-800/80">
+                <div class="text-[11px] font-semibold text-slate-400 mb-2">League Most-Drafted</div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${topLeaguePlayers.map(pl => {
+                    const avg = pl.count ? (pl.totalPts / pl.count) : 0;
+                    return `
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px]">
+                        <span class="font-bold text-emerald-400">${pl.count}x</span>
+                        <span class="font-semibold text-white">${escapeHtml(pl.name)}</span>
+                        <span class="text-slate-400">(${escapeHtml(pl.pos)} • ${avg.toFixed(1)} avg)</span>
+                      </span>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+
+        // 3. Past Weeks Archive Cards
+        const weeksHtml = history.map((wk, wkIdx) => {
+          const isOpen = session.expandedHistoryWeeks[wk.id] !== undefined ? session.expandedHistoryWeeks[wk.id] : (wkIdx === 0);
+          const dateLabel = wk.archivedAt ? new Date(wk.archivedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+          const formatLabel = wk.rosterFormatLabel || formatRosterRulesLabel(wk.rosterRules);
+          const stList = Array.isArray(wk.standings) ? wk.standings : [];
+
+          const mgrBlocks = stList.map((m, idx) => {
+            const roster = Array.isArray(m.roster) ? m.roster : [];
+            return `
+              <div class="rounded-xl bg-slate-900/70 border border-slate-800/80 overflow-hidden">
+                <div class="px-3 py-2 flex items-center justify-between gap-2 bg-slate-900/90 border-b border-slate-800/70">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-xs font-bold">${medals[idx] || `#${idx + 1}`}</span>
+                    <span class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(m.name)}</span>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <span class="text-sm font-black text-emerald-400">${(Number(m.finalPts) || 0).toFixed(2)}</span>
+                    <span class="text-[10px] text-slate-400 ml-1">Proj ${(Number(m.projPts) || 0).toFixed(1)}</span>
+                  </div>
+                </div>
+                <div class="p-2 space-y-1">
+                  ${roster.map(pl => `
+                    <div class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-950/60 text-[11px]">
+                      <div class="min-w-0 flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold border ${POS_BADGE[pl.pos] || ''}">${escapeHtml(SLOT_META[pl.slotType] ? SLOT_META[pl.slotType].label : pl.slotType)}</span>
+                        <span class="font-semibold text-slate-100 truncate">${escapeHtml(pl.name)}</span>
+                        <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(pl.pos)} • ${escapeHtml(pl.team)}</span>
+                      </div>
+                      <div class="text-right shrink-0">
+                        <span class="font-bold text-slate-100">${(Number(pl.pts) || 0).toFixed(2)}</span>
+                        <span class="text-[10px] text-slate-500 ml-1">(${(Number(pl.projPpr) || 0).toFixed(1)})</span>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div class="rounded-2xl bg-[#111827] border border-slate-800 overflow-hidden">
+              <div class="p-4 flex items-center justify-between gap-2">
+                <button data-toggle-history="${escapeAttr(wk.id)}" class="flex-1 text-left min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-sm sm:text-base font-bold text-white">${escapeHtml(wk.slateName)}</span>
+                    ${wk.winner ? `<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold">🏆 ${escapeHtml(wk.winner)} (${(Number(wk.winnerPts) || 0).toFixed(1)})</span>` : ''}
+                  </div>
+                  <div class="flex items-center gap-2 flex-wrap mt-1">
+                    ${formatLabel ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/70">Lineup: ${escapeHtml(formatLabel)}</span>` : ''}
+                    ${dateLabel ? `<span class="text-[10px] text-slate-500">Saved ${escapeHtml(dateLabel)}</span>` : ''}
+                  </div>
+                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${session.commishUnlocked ? `
+                    <button data-delete-history="${escapeAttr(wk.id)}" title="Delete archived week" class="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 transition">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                  ` : ''}
+                  <button data-toggle-history="${escapeAttr(wk.id)}" class="p-1.5 text-slate-400 hover:text-white">
+                    <i data-lucide="${isOpen ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+              ${isOpen ? `<div class="px-3 pb-3 pt-1 space-y-2 border-t border-slate-800/70">${mgrBlocks}</div>` : ''}
+            </div>
+          `;
+        }).join('');
+
+        el.innerHTML = `${seasonHtml}${favPlayersHtml}<div class="space-y-3"><h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">Archived Weeks</h3>${weeksHtml}</div>`;
+      }
+
       // ---- VIEW 4: COMMISSIONER EDIT PANEL (PIN-PROTECTED) ----
       function renderCommishView() {
         const el = document.getElementById('view-commish');
@@ -2108,6 +2453,9 @@
                 <button id="btnSimQuarter" class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-bold flex items-center gap-1.5">
                   <i data-lucide="zap" class="w-3.5 h-3.5"></i> Simulate Live Quarter
                 </button>
+                <button id="btnArchiveWeek" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5">
+                  <i data-lucide="archive" class="w-3.5 h-3.5"></i> Save Week to History
+                </button>
                 <button id="btnResetWeek" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1.5">
                   <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Reset Draft for New Week
                 </button>
@@ -2182,6 +2530,7 @@
         if (session.view === 'draft') renderDraftView();
         else if (session.view === 'board') renderBoardView();
         else if (session.view === 'scores') renderScoresView();
+        else if (session.view === 'history') renderHistoryView();
         else if (session.view === 'commish') renderCommishView();
         if (window.lucide) lucide.createIcons();
       }
@@ -2501,12 +2850,45 @@
 
         if (e.target.closest('#btnSimQuarter')) { simulateLiveQuarter(); return; }
 
+        if (e.target.closest('#btnArchiveWeek')) {
+          archiveCurrentWeek({ silent: false });
+          return;
+        }
+
         if (e.target.closest('#btnResetWeek')) {
+          const hasPicks = state.picks && state.picks.length > 0;
           openConfirmModal(
             'Reset Draft for New Week?',
-            'This clears all drafted picks and resets live game stats to 0 while keeping your manager names and roster rules.',
-            'Reset Draft',
+            hasPicks
+              ? 'Your current week\'s standings, rosters, and lineup positions will be automatically archived to History before clearing the board for the new week.'
+              : 'This resets live game stats to 0 while keeping your manager names, roster rules, and History.',
+            hasPicks ? 'Archive & Reset' : 'Reset Draft',
             resetForNewWeek,
+            true
+          );
+          return;
+        }
+
+        const togHist = e.target.closest('[data-toggle-history]');
+        if (togHist) {
+          const id = togHist.dataset.toggleHistory;
+          const currentlyOpen = session.expandedHistoryWeeks[id] !== undefined
+            ? session.expandedHistoryWeeks[id]
+            : (state.history && state.history[0] && state.history[0].id === id);
+          session.expandedHistoryWeeks[id] = !currentlyOpen;
+          renderHistoryView();
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        const delHist = e.target.closest('[data-delete-history]');
+        if (delHist && session.commishUnlocked) {
+          const id = delHist.dataset.deleteHistory;
+          openConfirmModal(
+            'Delete Archived Week?',
+            'Remove this week from league History and Season Standings?',
+            'Delete',
+            () => deleteHistoryEntry(id),
             true
           );
           return;
