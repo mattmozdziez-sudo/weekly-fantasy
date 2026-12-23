@@ -299,6 +299,9 @@
         liveGamesActive: false,
         liveGames: [],
         gamesByTeam: {},
+        weekGameDays: [],
+        weekGameDaysKey: '',
+        weekGameDaysLoading: false,
         autoRefreshTimer: null,
         syncTimer: null,
         selectedEditPlayerId: 'qb-allen',
@@ -942,6 +945,69 @@
         if (t === 'JAC') return 'JAX';
         if (t === 'LA') return 'LAR';
         return t;
+      }
+
+      async function fetchWeekGameDays(season, seasonType, week, force = false) {
+        const key = `${season}:${seasonType}:${week}`;
+        if (!force && session.weekGameDaysKey === key && session.weekGameDays.length > 0) return session.weekGameDays;
+        session.weekGameDaysLoading = true;
+        session.weekGameDaysKey = key;
+        if (session.view === 'commish') {
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+        }
+
+        const espnType = seasonType === 'post' ? 3 : 2;
+        const urls = [
+          `https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?dates=${season}&seasontype=${espnType}&week=${week}`,
+          `https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?seasontype=${espnType}&week=${week}`
+        ];
+
+        let events = [];
+        for (const u of urls) {
+          try {
+            const res = await fetch(u);
+            if (!res.ok) continue;
+            const data = await res.json();
+            if (Array.isArray(data.events) && data.events.length > 0) {
+              events = data.events;
+              break;
+            }
+          } catch (e) {}
+        }
+
+        const byDay = {};
+        for (const ev of events) {
+          const comp = ev && Array.isArray(ev.competitions) ? ev.competitions[0] : null;
+          if (!comp || !Array.isArray(comp.competitors) || comp.competitors.length < 2) continue;
+          const dt = ev.date ? new Date(ev.date) : null;
+          if (!dt || isNaN(dt.getTime())) continue;
+          const y = dt.getFullYear();
+          const m = String(dt.getMonth() + 1).padStart(2, '0');
+          const d = String(dt.getDate()).padStart(2, '0');
+          const dayKey = `${y}-${m}-${d}`;
+          if (!byDay[dayKey]) {
+            const label = dt.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+            byDay[dayKey] = { key: dayKey, label, teams: new Set(), gameCount: 0 };
+          }
+          byDay[dayKey].gameCount += 1;
+          for (const c of comp.competitors) {
+            const abbr = normalizeNflTeam(c && c.team ? c.team.abbreviation : '');
+            if (abbr) byDay[dayKey].teams.add(abbr);
+          }
+        }
+
+        const days = Object.values(byDay)
+          .sort((a, b) => a.key.localeCompare(b.key))
+          .map(d => ({ key: d.key, label: d.label, gameCount: d.gameCount, teams: [...d.teams].sort() }));
+
+        session.weekGameDays = days;
+        session.weekGameDaysLoading = false;
+        if (session.view === 'commish') {
+          renderCommishView();
+          if (window.lucide) lucide.createIcons();
+        }
+        return days;
       }
 
       async function fetchEspnScoreboard() {
@@ -2390,6 +2456,10 @@
           return;
         }
 
+        const desiredDayKey = `${state.slate.season}:${state.slate.seasonType}:${state.slate.week}`;
+        if (session.weekGameDaysKey !== desiredDayKey && !session.weekGameDaysLoading) {
+          fetchWeekGameDays(state.slate.season, state.slate.seasonType, state.slate.week);
+        }
         const allKnownTeams = [...new Set([...state.players.map(p => p.team), 'ARI','ATL','BAL','BUF','CAR','CHI','CIN','CLE','DAL','DEN','DET','GB','HOU','IND','JAX','KC','LAC','LAR','LV','MIA','MIN','NE','NO','NYG','NYJ','PHI','PIT','SEA','SF','TB','TEN','WAS'])].sort();
         const editPlayer = getPlayerById(session.selectedEditPlayerId) || state.players[0];
 
@@ -2528,15 +2598,50 @@
                 </div>
               </div>
 
-              <div class="pt-2 border-t border-slate-800">
-                <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+              <div class="pt-2 border-t border-slate-800 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
                   <span class="text-[11px] text-slate-400">Active Teams (${state.slate.activeTeams.length} selected)</span>
                   <div class="flex flex-wrap gap-1">
+                    ${session.weekGameDays.length ? `<button data-team-preset="week" class="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300">All Week</button>` : ''}
                     <button data-team-preset="all" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-200">All 32</button>
-                    <button data-team-preset="sat15" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-emerald-300">Sat Dec 19 (4 Teams)</button>
                     <button data-team-preset="none" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-400">Clear</button>
                   </div>
                 </div>
+
+                <!-- Dynamic Game-Day Selector -->
+                <div class="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Filter by Game Day (tap to toggle & combine)</span>
+                    <button id="btnRefreshGameDays" title="Refresh Week Schedule" class="text-[10px] text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1">
+                      <i data-lucide="refresh-cw" class="w-3 h-3"></i> Refresh
+                    </button>
+                  </div>
+                  ${session.weekGameDaysLoading ? `
+                    <div class="text-[11px] text-slate-500 py-1">Loading schedule for ${escapeHtml(state.slate.name)}...</div>
+                  ` : session.weekGameDays.length ? `
+                    <div class="flex flex-wrap gap-1.5">
+                      ${session.weekGameDays.map(day => {
+                        const matched = day.teams.filter(t => state.slate.activeTeams.includes(t)).length;
+                        const allOn = matched === day.teams.length && day.teams.length > 0;
+                        const someOn = matched > 0 && !allOn;
+                        const cls = allOn
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                          : someOn
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700';
+                        return `
+                          <button data-toggle-gameday="${escapeAttr(day.key)}" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition flex items-center gap-1.5 ${cls}">
+                            <span>${escapeHtml(day.label)}</span>
+                            <span class="text-[10px] opacity-80">(${day.teams.length})</span>
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : `
+                    <div class="text-[11px] text-slate-500 py-1">No scheduled game days found for this week yet. Tap Refresh or pick teams manually below.</div>
+                  `}
+                </div>
+
                 <div class="flex flex-wrap gap-1">
                   ${allKnownTeams.map(t => {
                     const on = state.slate.activeTeams.includes(t);
@@ -2847,6 +2952,7 @@
         if (e.target.closest('#btnSaveSlate')) {
           applySlateInputs();
           saveState();
+          fetchWeekGameDays(state.slate.season, state.slate.seasonType, state.slate.week, true);
           renderAll();
           showToast('Weekly slate settings saved!', 'success');
           return;
@@ -2857,7 +2963,33 @@
           const opt = WEEK_OPTIONS.find(o => o.key === `${state.slate.seasonType}:${state.slate.week}`);
           if (opt) state.slate.name = `${state.slate.season} ${opt.label}`;
           saveState();
+          fetchWeekGameDays(state.slate.season, state.slate.seasonType, state.slate.week, true);
           loadWeekPlayersFromApi();
+          return;
+        }
+
+        if (e.target.closest('#btnRefreshGameDays')) {
+          applySlateInputs();
+          fetchWeekGameDays(state.slate.season, state.slate.seasonType, state.slate.week, true);
+          return;
+        }
+
+        const gameDayBtn = e.target.closest('[data-toggle-gameday]');
+        if (gameDayBtn) {
+          const dayKey = gameDayBtn.dataset.toggleGameday;
+          const day = (session.weekGameDays || []).find(d => d.key === dayKey);
+          if (day && day.teams.length) {
+            const allOn = day.teams.every(t => state.slate.activeTeams.includes(t));
+            if (allOn) {
+              state.slate.activeTeams = state.slate.activeTeams.filter(t => !day.teams.includes(t));
+            } else {
+              const merged = new Set([...state.slate.activeTeams, ...day.teams]);
+              state.slate.activeTeams = [...merged].sort();
+            }
+            saveState();
+            renderCommishView();
+            if (window.lucide) lucide.createIcons();
+          }
           return;
         }
 
@@ -2866,8 +2998,12 @@
           const mode = teamPreset.dataset.teamPreset;
           if (mode === 'all') {
             state.slate.activeTeams = ['ARI','ATL','BAL','BUF','CAR','CHI','CIN','CLE','DAL','DEN','DET','GB','HOU','IND','JAX','KC','LAC','LAR','LV','MIA','MIN','NE','NO','NYG','NYJ','PHI','PIT','SEA','SF','TB','TEN','WAS'];
-          } else if (mode === 'sat15') {
-            state.slate.activeTeams = ['SEA', 'PHI', 'CHI', 'BUF'];
+          } else if (mode === 'week') {
+            const wkTeams = new Set();
+            for (const d of (session.weekGameDays || [])) {
+              for (const t of d.teams) wkTeams.add(t);
+            }
+            state.slate.activeTeams = [...wkTeams].sort();
           } else {
             state.slate.activeTeams = [];
           }
