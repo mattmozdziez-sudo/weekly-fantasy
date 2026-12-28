@@ -269,6 +269,7 @@
               rec3Yds: 200, rec3Pts: 0
             }
           },
+          draftId: 'draft-' + Date.now(),
           picks: [],
           history: [], // { pickNum, round, managerIdx, playerId, slotType }
           players: BASE_PLAYERS.map(p => ({
@@ -1409,9 +1410,13 @@
         }).sort((a, b) => (b.finalPts - a.finalPts) || (b.projPts - a.projPts))
           .map((m, i) => ({ ...m, rank: i + 1 }));
 
+        if (!state.draftId) state.draftId = 'draft-' + Date.now();
         const slateKey = `${state.slate.season || 2026}-${state.slate.seasonType || 'regular'}-${state.slate.week || 1}`;
+        const pickSig = state.picks.map(pk => `${pk.managerIdx}:${pk.playerId}`).join('|');
         const entry = {
           id: 'wk-' + Date.now(),
+          draftId: state.draftId,
+          pickSig,
           slateKey,
           slateName: state.slate.name || `Week ${state.slate.week || ''}`,
           season: state.slate.season || 2026,
@@ -1426,8 +1431,13 @@
           standings
         };
 
-        const existingIdx = state.history.findIndex(h => h && h.slateKey === slateKey);
+        // Deduplicate only if it's the exact same competition (same draftId or identical picks)
+        const existingIdx = state.history.findIndex(h => h && (
+          (h.draftId && h.draftId === state.draftId) ||
+          (h.pickSig && h.pickSig === pickSig)
+        ));
         if (existingIdx >= 0) {
+          entry.id = state.history[existingIdx].id;
           state.history[existingIdx] = entry;
         } else {
           state.history.unshift(entry);
@@ -1451,6 +1461,7 @@
 
       function resetForNewWeek() {
         const archived = archiveCurrentWeek({ silent: true });
+        state.draftId = 'draft-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
         state.picks = [];
         state.orderRandomized = false;
         for (const p of state.players) {
